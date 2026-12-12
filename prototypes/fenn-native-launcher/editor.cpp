@@ -1,10 +1,13 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
+#include <commdlg.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <vector>
 #include "imgui.h"
 #include "imgui_impl_win32.h"
@@ -31,6 +34,10 @@ struct Preview {
     ComPtr<IDXGISwapChain> swap_chain;
     ComPtr<ID3D11RenderTargetView> target;
     ComPtr<ID3D11ShaderResourceView> image;
+    UINT image_width = 1280;
+    UINT image_height = 720;
+    bool loaded_image = false;
+    std::string image_error;
 
     void create_target()
     {
@@ -67,6 +74,11 @@ struct Preview {
                 pixels[y * width + x] = colors[x * 7 / width];
             }
         }
+        upload_image(width, height, pixels.data());
+    }
+
+    void upload_image(UINT width, UINT height, const void* pixels)
+    {
         D3D11_TEXTURE2D_DESC texture{};
         texture.Width = width;
         texture.Height = height;
@@ -76,13 +88,76 @@ struct Preview {
         texture.SampleDesc.Count = 1;
         texture.Usage = D3D11_USAGE_IMMUTABLE;
         texture.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA data{pixels.data(), width * 4, 0};
+        D3D11_SUBRESOURCE_DATA data{pixels, width * 4, 0};
         ComPtr<ID3D11Texture2D> resource;
         check(device->CreateTexture2D(&texture, &data, &resource));
-        check(device->CreateShaderResourceView(resource.Get(), nullptr, &image));
+        ComPtr<ID3D11ShaderResourceView> replacement;
+        check(device->CreateShaderResourceView(resource.Get(), nullptr, &replacement));
+        image = std::move(replacement);
+        image_width = width;
+        image_height = height;
     }
 
-    void render()
+    void open_image(HWND window)
+    {
+        wchar_t filename[32768]{};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = window;
+        dialog.lpstrFilter = L"Images (PNG, JPEG, BMP)\0*.png;*.jpg;*.jpeg;*.bmp\0\0";
+        dialog.lpstrFile = filename;
+        dialog.nMaxFile = 32768;
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&dialog)) {
+            if (CommDlgExtendedError()) {
+                image_error = "The image picker could not open. Try again.";
+            }
+            return;
+        }
+        try {
+            ComPtr<IWICImagingFactory> factory;
+            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                        IID_PPV_ARGS(&factory)))) {
+                throw std::runtime_error("Windows image decoding is unavailable.");
+            }
+            ComPtr<IWICBitmapDecoder> decoder;
+            if (FAILED(factory->CreateDecoderFromFilename(
+                    filename, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder))) {
+                throw std::runtime_error("Cannot read this image. Choose a PNG, JPEG, or BMP file.");
+            }
+            GUID format{};
+            check(decoder->GetContainerFormat(&format));
+            if (format != GUID_ContainerFormatPng && format != GUID_ContainerFormatJpeg &&
+                format != GUID_ContainerFormatBmp) {
+                throw std::runtime_error("Choose a PNG, JPEG, or BMP file.");
+            }
+            ComPtr<IWICBitmapFrameDecode> frame;
+            check(decoder->GetFrame(0, &frame));
+            UINT width = 0;
+            UINT height = 0;
+            check(frame->GetSize(&width, &height));
+            if (!width || !height || width > 16384 || height > 16384 ||
+                static_cast<std::uint64_t>(width) * height > 40'000'000) {
+                throw std::runtime_error("Choose an image up to 40 megapixels and 16384 pixels per side.");
+            }
+            ComPtr<IWICFormatConverter> converter;
+            check(factory->CreateFormatConverter(&converter));
+            check(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
+                WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom));
+            const UINT stride = width * 4;
+            std::vector<BYTE> pixels(static_cast<size_t>(stride) * height);
+            if (FAILED(converter->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data()))) {
+                throw std::runtime_error("Could not decode this image.");
+            }
+            upload_image(width, height, pixels.data());
+            loaded_image = true;
+            image_error.clear();
+        } catch (const std::exception& error) {
+            image_error = error.what();
+        }
+    }
+
+    void render(HWND window)
     {
         if (resize_width && resize_height) {
             context->OMSetRenderTargets(0, nullptr, nullptr);
@@ -100,12 +175,21 @@ struct Preview {
         ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_NoDecoration |
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::TextUnformatted("Fenn Virtual Camera");
-        ImGui::TextDisabled("Preview texture - 1280 x 720");
+        if (ImGui::Button("Open Image")) {
+            open_image(window);
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s - %u x %u", loaded_image ? "Image preview" : "Test texture",
+                            image_width, image_height);
+        if (!image_error.empty()) {
+            ImGui::TextWrapped("%s", image_error.c_str());
+        }
         ImGui::Separator();
         const auto available = ImGui::GetContentRegionAvail();
-        const float width = std::max(1.0f, std::min(available.x, available.y * 16.0f / 9.0f));
+        const float ratio = static_cast<float>(image_width) / image_height;
+        const float width = std::max(1.0f, std::min(available.x, available.y * ratio));
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
-        ImGui::Image(image.Get(), ImVec2(width, width * 9.0f / 16.0f));
+        ImGui::Image(image.Get(), ImVec2(width, width / ratio));
         ImGui::End();
         ImGui::Render();
         auto* view = target.Get();
@@ -166,6 +250,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
         UnregisterClassW(window_class, instance);
         return 1;
     }
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+        DestroyWindow(window);
+        UnregisterClassW(window_class, instance);
+        return 1;
+    }
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
@@ -204,7 +293,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
                 WaitMessage();
                 continue;
             }
-            preview.render();
+            preview.render(window);
         }
     } catch (const std::exception& error) {
         MessageBoxA(window, error.what(), "Fenn editor error", MB_OK | MB_ICONERROR);
@@ -221,5 +310,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
         DestroyWindow(window);
     }
     UnregisterClassW(window_class, instance);
+    CoUninitialize();
     return exit_code;
 }
