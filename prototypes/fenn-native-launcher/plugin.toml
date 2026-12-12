@@ -1,0 +1,8 @@
+id = "fenn-native-launcher-check"
+name = "Native Launcher Check"
+description = "Verify Fenn can launch and communicate with the native camera controller prototype."
+icon = "video-camera"
+size = "wide"
+run = ["bin/fenn-native-launcher.exe"]
+mode = "live"
+version = "0.0.1"
