@@ -1,0 +1,14 @@
+/build*/
+/out/
+/.vs/
+/.idea/
+CMakeUserPresets.json
+*.user
+*.suo
+*.pdb
+*.obj
+*.log
+.env
+.env.*
+*.pfx
+*.p12

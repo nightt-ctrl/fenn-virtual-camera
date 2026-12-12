@@ -1,0 +1,9 @@
+# Known limitations and open questions
+
+- **Fenn host.** The official docs describe JSON views and plugin executable launch. Live video preview within the notch, native executable lifecycle, and the editor's independence from Fenn reloads require host tests appropriate to each feature. The editor is planned as a separate window.
+- **Marketplace.** Current [Fenn publishing docs](https://fenn.click/docs/publish) describe a public repository, review, and compiled binary distribution. Acceptance of a plugin with camera registration, a COM media source, signing, or a separate installer is open. Keep this development repository private and confirm release packaging with Fenn.
+- **Camera.** Confirm Media Foundation virtual camera visibility, camera privacy settings, registration scope/lifetime, cleanup, signing need, and any installer privilege constraints. Microsoft documents build 22000 as the minimum client for [MFCreateVirtualCamera](https://learn.microsoft.com/en-us/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera). Confirm the actual supported Windows 11 and SDK versions on the two development machines.
+- **GPU and session boundaries.** Validate adapter selection, texture sharing with the camera host, handle access, color conversion, recovery from GPU device removal, and bounded transfers under load.
+- **Capture.** Windows Graphics Capture behavior can vary by source, display, permission, or content protection. Verify headset/webcam contention and device removal. Keep capture and cleanup tied to explicit user controls.
+- **Clients and performance.** Discord, Zoom, Teams, and Meet compatibility and resource targets require measurement. Define a reproducible 1080p30 workload and latency measurement method during integration.
+- **Dependencies.** Dear ImGui and other third-party dependencies are candidates. Review licenses, choose pinned versions, and agree on acquisition and notices before inclusion.
