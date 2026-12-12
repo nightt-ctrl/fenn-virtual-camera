@@ -5,4 +5,4 @@ icon = "video-camera"
 size = "wide"
 run = ["bin/fenn-native-launcher.exe"]
 mode = "live"
-version = "0.0.1"
+version = "0.0.2"
