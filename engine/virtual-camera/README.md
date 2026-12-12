@@ -6,7 +6,13 @@ The media source and frame generator are adapted from Microsoft's Windows-Camera
 
 ## Build and install
 
-On a Windows 11 x64 PC with Visual Studio 2022 C++ Build Tools and a Windows SDK containing `mfvirtualcamera.h`, run:
+For a ready-to-install package, run this on Windows 11 x64:
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File .\installer\install-camera.ps1
+```
+
+The installer uses the prebuilt binaries in `installer\package` and does not require Visual Studio. To rebuild from source, install Visual Studio 2022 C++ Build Tools and a Windows SDK containing `mfvirtualcamera.h`, then run:
 
 ```powershell
 pwsh -ExecutionPolicy Bypass -File .\installer\build-engine.ps1

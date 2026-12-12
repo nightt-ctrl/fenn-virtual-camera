@@ -1,12 +1,18 @@
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-& (Join-Path $PSScriptRoot 'build-engine.ps1') -Configuration Release
-if ($LASTEXITCODE -ne 0) { throw 'Camera engine build failed.' }
+$package = Join-Path $PSScriptRoot 'package'
+$dllPackage = Join-Path $package 'VirtualCameraMediaSource.dll'
+$enginePackage = Join-Path $package 'FennCameraEngine.exe'
+if (-not (Test-Path $dllPackage) -or -not (Test-Path $enginePackage)) {
+    & (Join-Path $PSScriptRoot 'build-engine.ps1') -Configuration Release
+    if ($LASTEXITCODE -ne 0) { throw 'Camera engine build failed.' }
+    $package = Join-Path $PSScriptRoot 'dist'
+}
 
 $installDir = Join-Path $env:LOCALAPPDATA 'Fenn\VirtualCamera'
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
-Copy-Item (Join-Path $repo 'installer\dist\VirtualCameraMediaSource.dll') $installDir -Force
-Copy-Item (Join-Path $repo 'installer\dist\FennCameraEngine.exe') $installDir -Force
+Copy-Item (Join-Path $package 'VirtualCameraMediaSource.dll') $installDir -Force
+Copy-Item (Join-Path $package 'FennCameraEngine.exe') $installDir -Force
 
 $clsid = '{7B89B92E-FE71-42D0-8A41-E137D06EA184}'
 $comKey = "Registry::HKEY_CURRENT_USER\Software\Classes\CLSID\$clsid\InprocServer32"
