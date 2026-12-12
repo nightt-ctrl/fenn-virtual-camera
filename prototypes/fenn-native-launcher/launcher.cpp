@@ -99,6 +99,7 @@ int main()
                 {"level", "info"},
                 {"message", "Ready selected; Fenn connection confirmed."},
             });
+            open_editor(editor);
         }
     }
     if (editor) {

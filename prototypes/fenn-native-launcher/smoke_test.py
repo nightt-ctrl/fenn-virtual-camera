@@ -1,8 +1,10 @@
 """Verify the native launcher using the same JSON lines as the Fenn host."""
 
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -20,15 +22,20 @@ events = [
     {"type": "shutdown"},
     {"type": "event", "id": "connect", "kind": "click"},
 ]
-result = subprocess.run(
-    [exe], input="not JSON\n" + "\n".join(map(json.dumps, events)) + "\n",
-    text=True, capture_output=True, check=True, timeout=5,
-)
+with tempfile.TemporaryDirectory() as directory:
+    test_exe = Path(directory) / exe.name
+    shutil.copy2(exe, test_exe)
+    result = subprocess.run(
+        [test_exe], input="not JSON\n" + "\n".join(map(json.dumps, events)) + "\n",
+        text=True, capture_output=True, check=True, timeout=5,
+    )
 messages = [json.loads(line) for line in result.stdout.splitlines()]
-assert [message["type"] for message in messages] == ["close_page", "tile", "tile", "log"]
+assert [message["type"] for message in messages] == ["close_page", "tile", "tile", "log", "log"]
 assert messages[1]["view"]["label"] == "Ready"
 assert messages[1]["view"]["id"] == "connect"
 assert messages[2]["view"] == {"type": "text", "text": "Connected", "size": "title"}
+assert messages[3]["message"] == "Ready selected; Fenn connection confirmed."
+assert messages[4]["level"] == "error" and "Could not open the editor" in messages[4]["message"]
 assert not result.stderr, result.stderr
 eof = subprocess.run([exe], input="", capture_output=True, text=True, check=True, timeout=5)
 eof_messages = [json.loads(line) for line in eof.stdout.splitlines()]
