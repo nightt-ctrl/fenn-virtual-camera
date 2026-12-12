@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -37,6 +38,8 @@ struct Preview {
     UINT image_width = 1280;
     UINT image_height = 720;
     bool loaded_image = false;
+    bool image_visible = true;
+    std::string image_name;
     std::string image_error;
 
     void create_target()
@@ -149,8 +152,12 @@ struct Preview {
             if (FAILED(converter->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data()))) {
                 throw std::runtime_error("Could not decode this image.");
             }
+            const auto encoded_name = std::filesystem::path(filename).filename().u8string();
+            std::string name(encoded_name.begin(), encoded_name.end());
             upload_image(width, height, pixels.data());
+            image_name = std::move(name);
             loaded_image = true;
+            image_visible = true;
             image_error.clear();
         } catch (const std::exception& error) {
             image_error = error.what();
@@ -175,21 +182,48 @@ struct Preview {
         ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_NoDecoration |
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::TextUnformatted("Fenn Virtual Camera");
+        ImGui::Separator();
+        const float panel_width = std::min(240.0f, ImGui::GetContentRegionAvail().x * 0.32f);
+        ImGui::BeginChild("Sources", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
+        ImGui::TextUnformatted("Sources");
         if (ImGui::Button("Open Image")) {
             open_image(window);
         }
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s - %u x %u", loaded_image ? "Image preview" : "Test texture",
-                            image_width, image_height);
+        ImGui::Separator();
+        if (loaded_image) {
+            ImGui::TextWrapped("%s", image_name.c_str());
+            ImGui::Checkbox("Visible", &image_visible);
+            if (ImGui::Button("Remove")) {
+                image.Reset();
+                image_name.clear();
+                loaded_image = false;
+                image_visible = true;
+                image_width = image_height = 0;
+                image_error.clear();
+            }
+        } else {
+            ImGui::TextDisabled("No image loaded");
+        }
         if (!image_error.empty()) {
             ImGui::TextWrapped("%s", image_error.c_str());
         }
+        ImGui::EndChild();
+        ImGui::SameLine();
+        ImGui::BeginChild("Preview", ImVec2(0, 0));
+        ImGui::TextUnformatted("Preview");
         ImGui::Separator();
-        const auto available = ImGui::GetContentRegionAvail();
-        const float ratio = static_cast<float>(image_width) / image_height;
-        const float width = std::max(1.0f, std::min(available.x, available.y * ratio));
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
-        ImGui::Image(image.Get(), ImVec2(width, width / ratio));
+        if (image && image_visible) {
+            ImGui::TextDisabled("%s - %u x %u", loaded_image ? "Image" : "Test texture",
+                                image_width, image_height);
+            const auto available = ImGui::GetContentRegionAvail();
+            const float ratio = static_cast<float>(image_width) / image_height;
+            const float width = std::max(1.0f, std::min(available.x, available.y * ratio));
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
+            ImGui::Image(image.Get(), ImVec2(width, width / ratio));
+        } else {
+            ImGui::TextDisabled(loaded_image ? "Image hidden" : "Open an image to preview it.");
+        }
+        ImGui::EndChild();
         ImGui::End();
         ImGui::Render();
         auto* view = target.Get();

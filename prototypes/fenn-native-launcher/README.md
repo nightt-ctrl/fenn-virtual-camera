@@ -2,9 +2,11 @@
 
 This prototype checks native process launch and JSON controls. Click **Ready** to confirm the Fenn connection. Then open the tile's page and click **Open Editor** to open a separate Win32/ImGui window with a 16:9 color-bar test texture. Closing the window allows it to be opened again.
 
-The preview uses a 1280 x 720 immutable RGBA8 D3D11 texture and the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog. Source controls and camera integration are future milestones.
+The preview starts with a 1280 x 720 immutable RGBA8 D3D11 test texture and uses the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog.
 
 Click **Open Image** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor replaces the GPU preview texture. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. The current prototype loads one still image for the session. Scene storage, animation, EXIF orientation, and color-profile processing are future work.
+
+The **Sources** panel shows the loaded image's filename. Toggle **Visible** to hide or restore the preview. **Remove** releases the image texture and clears the preview. Opening another image replaces the current source and makes it visible. Multiple sources and camera integration belong to later milestones.
 
 ## Build
 
@@ -38,3 +40,4 @@ The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/man
 - Verified that the native controller opens the first editor through a control message, the test image is visible, the window closes and reopens, and controller shutdown leaves the editor open. The user confirmed the Open Editor button works inside Fenn.
 - Built and visually verified the ImGui/D3D11 preview, maximized resize, close, and reopen through the installed controller. The protocol smoke test still passes. The updated preview uses hardware D3D11; automatic recovery from device removal is pending.
 - Verified Open Image with a generated 240 x 360 portrait PNG through the native picker. The preview matched its dimensions and aspect ratio. Cancel and an unreadable PNG both preserved the previous preview, with an inline error for the unreadable file.
+- Verified that Sources displays the portrait PNG filename, Visible hides and restores the preview, and Remove clears both the source and preview.
