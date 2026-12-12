@@ -1,0 +1,40 @@
+# Native Fenn launcher check
+
+This prototype checks native process launch and JSON controls. Click **Ready** to confirm the Fenn connection; the tile changes to **Connected**. Click the connected tile itself to open a separate Win32/ImGui window with a 16:9 color-bar test texture. No Fenn page or extra button is used. Closing the window allows it to be opened again.
+
+The preview uses a 1280 x 720 immutable RGBA8 D3D11 texture and the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog. Source controls and camera integration are future milestones.
+
+Click **Open Image** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor replaces the GPU preview texture. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. The current prototype loads one still image for the session. Scene storage, animation, EXIF orientation, and color-profile processing are future work.
+
+## Build
+
+Build the controller from this folder in an x64 Visual Studio Developer PowerShell using the following commands. It uses the MIT-licensed [nlohmann/json 3.12.0 single header](https://github.com/nlohmann/json/releases/tag/v3.12.0). The editor additionally uses Dear ImGui.
+
+```powershell
+New-Item -ItemType Directory -Force build, build/nlohmann | Out-Null
+Invoke-WebRequest https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp -OutFile build/nlohmann/json.hpp
+cl /nologo /std:c++20 /EHsc /W4 /MT /Ibuild /Fobuild/launcher.obj /Febuild/fenn-native-launcher.exe launcher.cpp
+python smoke_test.py build/fenn-native-launcher.exe
+```
+
+With MinGW-w64, use `g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 -static -Ibuild launcher.cpp -o build/fenn-native-launcher.exe` in place of `cl`. Python is used only for the smoke test.
+
+For the editor, use `./build-editor.ps1 -Compiler path/to/g++.exe` with MinGW-w64 on PATH. The script fetches Dear ImGui v1.92.5, checks its commit ID, builds the editor, and copies its MIT license beside the binary. The reviewed revision is `6d910d5487d11ca567b61c7824b0c78c569d62f0`. This prototype build script uses MinGW-w64. The shared MSVC/CMake build remains to be agreed with the engine developer.
+
+## Run in Fenn
+
+1. Enable Plugin dev mode in Fenn settings.
+2. Create a plugin folder named `fenn-native-launcher-check` under `%APPDATA%\Fenn\plugins`. Copy `plugin.toml` into its root and both built executables plus `IMGUI-LICENSE.txt` into its `bin` directory.
+3. Add the **Native Launcher Check** tile if needed, open the notch, and click **Ready**. The tile should change to **Connected**. Click the tile to open the editor; the plugin logs `Native launcher received a tile click; opening the editor.`.
+4. Remove the prototype folder when finished. The smoke test works independently of a Fenn installation.
+
+The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/manifest) and [message reference](https://fenn.click/docs/messages).
+
+## Verification
+
+- Built a Windows x64 executable with MinGW-w64 GCC 16.2. The protocol smoke test passed, including the click, ignored input, shutdown, and EOF.
+- The installed Fenn host discovered the manifest and started the executable. The host log and the running child process confirmed launch.
+- A manual click in the running Fenn UI changed the tile from **Ready** to **Connected**. The Fenn log confirmed that the plugin received the click.
+- Verified that the native controller opens the first editor through a control message, the test image is visible, the window closes and reopens, and controller shutdown leaves the editor open. The user confirmed the Open Editor button works inside Fenn.
+- Built and visually verified the ImGui/D3D11 preview, maximized resize, close, and reopen through the installed controller. The previous Open Editor button flow was confirmed in Fenn; the connected-tile click behavior still needs a live host check. The updated preview uses hardware D3D11; automatic recovery from device removal is pending.
+- Verified Open Image with a generated 240 x 360 portrait PNG through the native picker. The preview matched its dimensions and aspect ratio. Cancel and an unreadable PNG both preserved the previous preview, with an inline error for the unreadable file.
