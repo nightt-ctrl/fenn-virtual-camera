@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -29,20 +30,29 @@ void check(HRESULT result)
     }
 }
 
-struct Preview {
-    ComPtr<ID3D11Device> device;
-    ComPtr<ID3D11DeviceContext> context;
-    ComPtr<IDXGISwapChain> swap_chain;
-    ComPtr<ID3D11RenderTargetView> target;
+struct Scene {
+    std::string name;
     ComPtr<ID3D11ShaderResourceView> image;
-    UINT image_width = 1280;
-    UINT image_height = 720;
+    UINT image_width = 0;
+    UINT image_height = 0;
     bool loaded_image = false;
     bool image_visible = true;
     std::string image_name;
     std::string image_error;
     std::string source_message;
     int selected_input = 0;
+
+};
+
+struct Preview {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<IDXGISwapChain> swap_chain;
+    ComPtr<ID3D11RenderTargetView> target;
+    std::vector<Scene> scenes{Scene{"Scene 1"}};
+    size_t selected_scene = 0;
+    unsigned next_scene_number = 2;
+    char rename_buffer[256] = "Scene 1";
 
     void create_target()
     {
@@ -84,6 +94,7 @@ struct Preview {
 
     void upload_image(UINT width, UINT height, const void* pixels)
     {
+        auto& scene = scenes[selected_scene];
         D3D11_TEXTURE2D_DESC texture{};
         texture.Width = width;
         texture.Height = height;
@@ -98,13 +109,14 @@ struct Preview {
         check(device->CreateTexture2D(&texture, &data, &resource));
         ComPtr<ID3D11ShaderResourceView> replacement;
         check(device->CreateShaderResourceView(resource.Get(), nullptr, &replacement));
-        image = std::move(replacement);
-        image_width = width;
-        image_height = height;
+        scene.image = std::move(replacement);
+        scene.image_width = width;
+        scene.image_height = height;
     }
 
     void open_image(HWND window)
     {
+        auto& scene = scenes[selected_scene];
         wchar_t filename[32768]{};
         OPENFILENAMEW dialog{};
         dialog.lStructSize = sizeof(dialog);
@@ -115,7 +127,7 @@ struct Preview {
         dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
         if (!GetOpenFileNameW(&dialog)) {
             if (CommDlgExtendedError()) {
-                image_error = "The image picker could not open. Try again.";
+                scene.image_error = "The image picker could not open. Try again.";
             }
             return;
         }
@@ -157,12 +169,12 @@ struct Preview {
             const auto encoded_name = std::filesystem::path(filename).filename().u8string();
             std::string name(encoded_name.begin(), encoded_name.end());
             upload_image(width, height, pixels.data());
-            image_name = std::move(name);
-            loaded_image = true;
-            image_visible = true;
-            image_error.clear();
+            scene.image_name = std::move(name);
+            scene.loaded_image = true;
+            scene.image_visible = true;
+            scene.image_error.clear();
         } catch (const std::exception& error) {
-            image_error = error.what();
+            scene.image_error = error.what();
         }
     }
 
@@ -187,20 +199,56 @@ struct Preview {
         ImGui::SameLine();
         ImGui::TextDisabled("Virtual Camera: stopped");
         ImGui::Separator();
-        const float panel_width = std::min(240.0f, ImGui::GetContentRegionAvail().x * 0.32f);
+        const float panel_width = std::min(220.0f, ImGui::GetContentRegionAvail().x * 0.25f);
+        ImGui::BeginChild("Scenes", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
+        ImGui::TextUnformatted("Scenes");
+        if (ImGui::Button("New Scene")) {
+            scenes.push_back(Scene{"Scene " + std::to_string(next_scene_number++)});
+            selected_scene = scenes.size() - 1;
+            std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
+        }
+        ImGui::Separator();
+        for (size_t index = 0; index < scenes.size(); ++index) {
+            ImGui::PushID(static_cast<int>(index));
+            const auto position = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##Scene", index == selected_scene)) {
+                selected_scene = index;
+                std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[index].name.c_str());
+            }
+            ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), scenes[index].name.c_str());
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputText("##SceneName", rename_buffer, sizeof(rename_buffer));
+        ImGui::BeginDisabled(std::string(rename_buffer).find_first_not_of(" \t\r\n") == std::string::npos);
+        if (ImGui::Button("Rename")) {
+            scenes[selected_scene].name = rename_buffer;
+        }
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(scenes.size() == 1);
+        if (ImGui::Button("Delete Scene")) {
+            scenes.erase(scenes.begin() + selected_scene);
+            selected_scene = std::min(selected_scene, scenes.size() - 1);
+            std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
+        }
+        ImGui::EndDisabled();
+        ImGui::EndChild();
+        ImGui::SameLine();
+        auto& scene = scenes[selected_scene];
         ImGui::BeginChild("Sources", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
         ImGui::TextUnformatted("Sources");
         constexpr const char* input_types[] = {
             "Image", "Webcam", "Video file", "Screen capture", "Window capture",
         };
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::Combo("##InputType", &selected_input, input_types, IM_ARRAYSIZE(input_types));
+        ImGui::Combo("##InputType", &scene.selected_input, input_types, IM_ARRAYSIZE(input_types));
         if (ImGui::Button("Add Source", ImVec2(-1.0f, 0.0f))) {
-            if (selected_input == 0) {
+            if (scene.selected_input == 0) {
                 open_image(window);
-                source_message.clear();
+                scene.source_message.clear();
             } else {
-                source_message = std::string(input_types[selected_input]) + " input is not connected yet.";
+                scene.source_message = std::string(input_types[scene.selected_input]) + " input is not connected yet.";
             }
         }
         ImGui::Separator();
@@ -210,41 +258,41 @@ struct Preview {
         ImGui::Button("Start Virtual Camera", ImVec2(-1.0f, 0.0f));
         ImGui::EndDisabled();
         ImGui::Separator();
-        if (loaded_image) {
-            ImGui::TextWrapped("%s", image_name.c_str());
-            ImGui::Checkbox("Visible", &image_visible);
+        if (scene.loaded_image) {
+            ImGui::TextWrapped("%s", scene.image_name.c_str());
+            ImGui::Checkbox("Visible", &scene.image_visible);
             if (ImGui::Button("Remove")) {
-                image.Reset();
-                image_name.clear();
-                loaded_image = false;
-                image_visible = true;
-                image_width = image_height = 0;
-                image_error.clear();
+                scene.image.Reset();
+                scene.image_name.clear();
+                scene.loaded_image = false;
+                scene.image_visible = true;
+                scene.image_width = scene.image_height = 0;
+                scene.image_error.clear();
             }
         } else {
             ImGui::TextDisabled("No image loaded");
         }
-        if (!image_error.empty()) {
-            ImGui::TextWrapped("%s", image_error.c_str());
+        if (!scene.image_error.empty()) {
+            ImGui::TextWrapped("%s", scene.image_error.c_str());
         }
-        if (!source_message.empty()) {
-            ImGui::TextWrapped("%s", source_message.c_str());
+        if (!scene.source_message.empty()) {
+            ImGui::TextWrapped("%s", scene.source_message.c_str());
         }
         ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("Preview", ImVec2(0, 0));
         ImGui::TextUnformatted("Preview");
         ImGui::Separator();
-        if (image && image_visible) {
-            ImGui::TextDisabled("%s - %u x %u", loaded_image ? "Image" : "Test texture",
-                                image_width, image_height);
+        if (scene.image && scene.image_visible) {
+            ImGui::TextDisabled("%s - %u x %u", scene.loaded_image ? "Image" : "Test texture",
+                                scene.image_width, scene.image_height);
             const auto available = ImGui::GetContentRegionAvail();
-            const float ratio = static_cast<float>(image_width) / image_height;
+            const float ratio = static_cast<float>(scene.image_width) / scene.image_height;
             const float width = std::max(1.0f, std::min(available.x, available.y * ratio));
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
-            ImGui::Image(image.Get(), ImVec2(width, width / ratio));
+            ImGui::Image(scene.image.Get(), ImVec2(width, width / ratio));
         } else {
-            ImGui::TextDisabled(loaded_image ? "Image hidden" : "Open an image to preview it.");
+            ImGui::TextDisabled(scene.loaded_image ? "Image hidden" : "Open an image to preview it.");
         }
         ImGui::EndChild();
         ImGui::End();

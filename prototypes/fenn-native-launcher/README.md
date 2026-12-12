@@ -4,7 +4,9 @@ This prototype checks native process launch and JSON controls. Click **Ready** t
 
 The preview starts with a 1280 x 720 immutable RGBA8 D3D11 test texture and uses the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog.
 
-Click **Open Image** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor replaces the GPU preview texture. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. The current prototype loads one still image for the session. Scene storage, animation, EXIF orientation, and color-profile processing are future work.
+Choose **Image** and click **Add Source** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor replaces the selected scene's GPU preview texture. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. Each scene currently holds one still image. Saving scenes to disk, animation, EXIF orientation, and color-profile processing are future work.
+
+The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own image and visibility setting for the current session. At least one scene is kept. Select a scene, edit its name, and click **Rename** to apply the change.
 
 The **Sources** panel has an input selector for images, webcams, video files, screen capture, and window capture. **Add Source** opens the image picker; the other input types are visible but report that capture is not connected yet. Loaded images can be hidden or removed. The **Virtual Camera** section shows that the camera engine is not connected, and its start control is disabled until the Media Foundation engine is implemented.
 
@@ -41,3 +43,4 @@ The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/man
 - Built and visually verified the ImGui/D3D11 preview, maximized resize, close, and reopen through the installed controller. The previous Open Editor button flow was confirmed in Fenn; the connected-tile click behavior still needs a live host check. The updated preview uses hardware D3D11; automatic recovery from device removal is pending.
 - Verified Open Image with a generated 240 x 360 portrait PNG through the native picker. The preview matched its dimensions and aspect ratio. Cancel and an unreadable PNG both preserved the previous preview, with an inline error for the unreadable file.
 - Verified that Sources displays the portrait PNG filename, Visible hides and restores the preview, and Remove clears both the source and preview.
+- Verified creating a second scene, renaming it, switching back to a first scene with a hidden image, restoring its visibility, and deleting the second scene. The first scene retained its image, and the final scene's Delete control was disabled.
