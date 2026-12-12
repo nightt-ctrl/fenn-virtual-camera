@@ -2,7 +2,7 @@
 
 | Owner | Branch | Responsibilities |
 | --- | --- | --- |
-| `nightt-ctrl` | `feature/plugin-sources` | Fenn manifest and controls, native editor and preview UI, scene storage, webcam and screen/window capture, image/GIF/video decoding, text and solid color sources, playback and source cleanup |
+| `nightt-ctrl` | `files` | Fenn manifest and controls, native editor and preview UI, scene storage, webcam and screen/window capture, image/GIF/video decoding, text and solid color sources, playback and source cleanup |
 | `itznico18` | `feature/camera-engine` | Media Foundation virtual camera and custom media source, D3D11 compositor, transforms and layering, frame scheduling and delivery, engine-side IPC, camera installation/removal |
 | Both | `develop` | Frame contracts, IPC, timestamps, formats, identifiers, error handling, build configuration, tests, performance, documentation, and release preparation |
 

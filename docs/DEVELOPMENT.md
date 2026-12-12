@@ -11,7 +11,7 @@ git fetch --prune origin
 git switch --track origin/feature/camera-engine
 ```
 
-For the plugin/sources role, substitute `origin/feature/plugin-sources`. Start each session with `git status --short --branch` and `git fetch --prune origin`, then review your branch and incoming changes from `origin/develop`.
+For the plugin/sources role, substitute `origin/files`. Start each session with `git status --short --branch` and `git fetch --prune origin`, then review your branch and incoming changes from `origin/develop`.
 
 ## Toolchain and checks
 
