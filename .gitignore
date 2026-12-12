@@ -8,6 +8,17 @@ CMakeUserPresets.json
 *.pdb
 *.obj
 *.log
+engine/virtual-camera/mf-source/packages/
+engine/virtual-camera/mf-source/x64/
+engine/virtual-camera/mf-source/VirtualC.*/
+engine/virtual-camera/mf-source/*.vcxproj.cppwinrt_*.rsp
+engine/virtual-camera/manager/**/x64/
+engine/virtual-camera/manager/**/FennCameraEngine/
+engine/virtual-camera/manager/**/*.ilk
+engine/virtual-camera/manager/**/*.pdb
+engine/virtual-camera/manager/**/*.obj
+engine/virtual-camera/manager/**/*.tlog/
+installer/dist/
 .env
 .env.*
 *.pfx
