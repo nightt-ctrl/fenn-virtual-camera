@@ -1,6 +1,6 @@
 # Native Fenn launcher check
 
-This prototype checks native process launch and JSON controls. Click **Ready** to confirm the Fenn connection. Then open the tile's page and click **Open Editor** to open a separate Win32/ImGui window with a 16:9 color-bar test texture. Closing the window allows it to be opened again.
+This prototype checks native process launch and JSON controls. Click **Ready** to confirm the Fenn connection; the tile changes to **Connected**. Click the connected tile itself to open a separate Win32/ImGui window with a 16:9 color-bar test texture. No Fenn page or extra button is used. Closing the window allows it to be opened again.
 
 The preview uses a 1280 x 720 immutable RGBA8 D3D11 texture and the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog. Source controls and camera integration are future milestones.
 
@@ -25,7 +25,7 @@ For the editor, use `./build-editor.ps1 -Compiler path/to/g++.exe` with MinGW-w6
 
 1. Enable Plugin dev mode in Fenn settings.
 2. Create a plugin folder named `fenn-native-launcher-check` under `%APPDATA%\Fenn\plugins`. Copy `plugin.toml` into its root and both built executables plus `IMGUI-LICENSE.txt` into its `bin` directory.
-3. Add the **Native Launcher Check** tile if needed, open the notch, and click **Ready**. The tile should change to **Connected** and the plugin should log `Native launcher received a Fenn click.`.
+3. Add the **Native Launcher Check** tile if needed, open the notch, and click **Ready**. The tile should change to **Connected**. Click the tile to open the editor; the plugin logs `Native launcher received a tile click; opening the editor.`.
 4. Remove the prototype folder when finished. The smoke test works independently of a Fenn installation.
 
 The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/manifest) and [message reference](https://fenn.click/docs/messages).
@@ -36,5 +36,5 @@ The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/man
 - The installed Fenn host discovered the manifest and started the executable. The host log and the running child process confirmed launch.
 - A manual click in the running Fenn UI changed the tile from **Ready** to **Connected**. The Fenn log confirmed that the plugin received the click.
 - Verified that the native controller opens the first editor through a control message, the test image is visible, the window closes and reopens, and controller shutdown leaves the editor open. The user confirmed the Open Editor button works inside Fenn.
-- Built and visually verified the ImGui/D3D11 preview, maximized resize, close, and reopen through the installed controller. The protocol smoke test still passes. The updated preview uses hardware D3D11; automatic recovery from device removal is pending.
+- Built and visually verified the ImGui/D3D11 preview, maximized resize, close, and reopen through the installed controller. The previous Open Editor button flow was confirmed in Fenn; the connected-tile click behavior still needs a live host check. The updated preview uses hardware D3D11; automatic recovery from device removal is pending.
 - Verified Open Image with a generated 240 x 360 portrait PNG through the native picker. The preview matched its dimensions and aspect ratio. Cancel and an unreadable PNG both preserved the previous preview, with an inline error for the unreadable file.

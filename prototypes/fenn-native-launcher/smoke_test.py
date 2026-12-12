@@ -25,9 +25,10 @@ result = subprocess.run(
     text=True, capture_output=True, check=True, timeout=5,
 )
 messages = [json.loads(line) for line in result.stdout.splitlines()]
-assert [message["type"] for message in messages] == ["tile", "tile", "log", "page"]
-assert [message["view"]["label"] for message in messages[:2]] == ["Ready", "Connected"]
-assert all(message["view"]["id"] == "connect" for message in messages[:2])
+assert [message["type"] for message in messages] == ["tile", "tile", "log"]
+assert messages[0]["view"]["label"] == "Ready"
+assert messages[0]["view"]["id"] == "connect"
+assert messages[1]["view"] == {"type": "text", "text": "Connected", "size": "title"}
 assert not result.stderr, result.stderr
 eof = subprocess.run([exe], input="", capture_output=True, text=True, check=True, timeout=5)
 assert json.loads(eof.stdout)["view"]["label"] == "Ready"
