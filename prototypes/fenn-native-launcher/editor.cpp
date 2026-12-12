@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <set>
 #include <vector>
 #include "imgui.h"
 #include "imgui_impl_win32.h"
@@ -32,19 +33,34 @@ void check(HRESULT result)
     }
 }
 
-struct Scene {
-    std::string name;
+std::string new_source_id()
+{
+    GUID guid{};
+    check(CoCreateGuid(&guid));
+    wchar_t text[40]{};
+    StringFromGUID2(guid, text, 40);
+    const std::wstring wide(text);
+    return std::string(wide.begin(), wide.end());
+}
+
+struct ImageSource {
+    std::string id;
     ComPtr<ID3D11ShaderResourceView> image;
     UINT image_width = 0;
     UINT image_height = 0;
-    bool loaded_image = false;
     bool image_visible = true;
     std::string image_name;
     std::filesystem::path image_path;
     std::string image_error;
-    std::string source_message;
-    int selected_input = 0;
+};
 
+struct Scene {
+    std::string name;
+    std::vector<ImageSource> sources;
+    size_t selected_source = 0;
+    std::string source_message;
+    std::string source_error;
+    int selected_input = 0;
 };
 
 struct Preview {
@@ -83,11 +99,12 @@ struct Preview {
             }
             std::ifstream input(scenes_file);
             const auto document = nlohmann::json::parse(input);
-            if (document.at("version") != 1 || !document.at("scenes").is_array() ||
+            if ((document.at("version") != 1 && document.at("version") != 2) || !document.at("scenes").is_array() ||
                 document.at("scenes").empty()) {
                 throw std::runtime_error("Unsupported scene file.");
             }
             std::vector<Scene> restored;
+            std::set<std::string> source_ids;
             for (const auto& item : document.at("scenes")) {
                 Scene scene{item.at("name").get<std::string>()};
                 if (scene.name.size() > 255 ||
@@ -95,16 +112,42 @@ struct Preview {
                     scene.name.find('\0') != std::string::npos) {
                     throw std::runtime_error("Invalid scene name.");
                 }
-                scene.image_visible = item.at("visible").get<bool>();
-                const auto path = item.at("image_path").get<std::string>();
-                if (!path.empty()) {
-                    scene.image_path = std::filesystem::u8path(path);
-                    if (!scene.image_path.is_absolute() || path.find('\0') != std::string::npos) {
+                auto source_items = nlohmann::json::array();
+                if (document.at("version") == 1) {
+                    if (!item.at("image_path").get<std::string>().empty()) {
+                        source_items.push_back({
+                            {"id", new_source_id()}, {"visible", item.at("visible")},
+                            {"image_path", item.at("image_path")},
+                        });
+                    }
+                } else {
+                    source_items = item.at("sources");
+                    scene.selected_source = item.at("selected_source").get<size_t>();
+                }
+                if (!source_items.is_array()) {
+                    throw std::runtime_error("Invalid source list.");
+                }
+                for (const auto& entry : source_items) {
+                    ImageSource source;
+                    source.id = entry.at("id").get<std::string>();
+                    if (source.id.empty() || source.id.size() > 64 || source.id.find('\0') != std::string::npos ||
+                        !source_ids.insert(source.id).second) {
+                        throw std::runtime_error("Invalid source identifier.");
+                    }
+                    source.image_visible = entry.at("visible").get<bool>();
+                    const auto path = entry.at("image_path").get<std::string>();
+                    source.image_path = std::filesystem::path(std::u8string(path.begin(), path.end()));
+                    if (path.empty() || !source.image_path.is_absolute() ||
+                        path.find('\0') != std::string::npos) {
                         throw std::runtime_error("Invalid image path.");
                     }
-                    const auto name = scene.image_path.filename().u8string();
-                    scene.image_name.assign(name.begin(), name.end());
-                    scene.loaded_image = true;
+                    const auto name = source.image_path.filename().u8string();
+                    source.image_name.assign(name.begin(), name.end());
+                    scene.sources.push_back(std::move(source));
+                }
+                if (scene.sources.empty() ? scene.selected_source != 0 :
+                    scene.selected_source >= scene.sources.size()) {
+                    throw std::runtime_error("Invalid source selection.");
                 }
                 restored.push_back(std::move(scene));
             }
@@ -131,24 +174,34 @@ struct Preview {
         try {
             nlohmann::json items = nlohmann::json::array();
             for (const auto& scene : scenes) {
-                const auto path = scene.image_path.u8string();
+                nlohmann::json sources = nlohmann::json::array();
+                for (const auto& source : scene.sources) {
+                    const auto path = source.image_path.u8string();
+                    sources.push_back({
+                        {"id", source.id}, {"visible", source.image_visible},
+                        {"image_path", std::string(path.begin(), path.end())},
+                    });
+                }
                 items.push_back({
-                    {"name", scene.name},
-                    {"visible", scene.image_visible},
-                    {"image_path", std::string(path.begin(), path.end())},
+                    {"name", scene.name}, {"sources", sources},
+                    {"selected_source", scene.selected_source},
                 });
             }
             const nlohmann::json document = {
-                {"version", 1}, {"selected_scene", selected_scene},
+                {"version", 2}, {"selected_scene", selected_scene},
                 {"next_scene_number", next_scene_number}, {"scenes", items},
             };
+            const auto serialized = document.dump(2);
+            if (serialized.size() > 1024 * 1024) {
+                throw std::runtime_error("Scene file is too large.");
+            }
             std::filesystem::create_directories(scenes_file.parent_path());
             auto temporary = scenes_file;
             temporary += L".tmp";
             {
                 std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
                 output.exceptions(std::ios::failbit | std::ios::badbit);
-                output << document.dump(2);
+                output << serialized;
                 output.close();
             }
             if (!MoveFileExW(temporary.c_str(), scenes_file.c_str(),
@@ -184,25 +237,11 @@ struct Preview {
             &device, nullptr, &context));
         create_target();
 
-        constexpr UINT width = 1280;
-        constexpr UINT height = 720;
-        constexpr std::uint32_t colors[] = {
-            0xffdcdcdc, 0xff3dcae0, 0xffc3c444, 0xff63b145,
-            0xffab57b0, 0xff514dd3, 0xffbe6740,
-        };
-        std::vector<std::uint32_t> pixels(width * height);
-        for (UINT y = 0; y < height; ++y) {
-            for (UINT x = 0; x < width; ++x) {
-                pixels[y * width + x] = colors[x * 7 / width];
-            }
-        }
-        upload_image(width, height, pixels.data());
         load_scenes();
     }
 
-    void upload_image(UINT width, UINT height, const void* pixels)
+    void upload_image(ImageSource& source, UINT width, UINT height, const void* pixels)
     {
-        auto& scene = scenes[selected_scene];
         D3D11_TEXTURE2D_DESC texture{};
         texture.Width = width;
         texture.Height = height;
@@ -217,12 +256,12 @@ struct Preview {
         check(device->CreateTexture2D(&texture, &data, &resource));
         ComPtr<ID3D11ShaderResourceView> replacement;
         check(device->CreateShaderResourceView(resource.Get(), nullptr, &replacement));
-        scene.image = std::move(replacement);
-        scene.image_width = width;
-        scene.image_height = height;
+        source.image = std::move(replacement);
+        source.image_width = width;
+        source.image_height = height;
     }
 
-    void open_image(HWND window)
+    void open_image(HWND window, bool replace = false)
     {
         auto& scene = scenes[selected_scene];
         wchar_t filename[32768]{};
@@ -235,18 +274,28 @@ struct Preview {
         dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
         if (!GetOpenFileNameW(&dialog)) {
             if (CommDlgExtendedError()) {
-                scene.image_error = "The image picker could not open. Try again.";
+                scene.source_error = "The image picker could not open. Try again.";
             }
             return;
         }
-        if (load_image(filename)) {
+        ImageSource candidate;
+        candidate.id = replace ? scene.sources[scene.selected_source].id : new_source_id();
+        if (load_image(candidate, filename)) {
+            if (replace) {
+                scene.sources[scene.selected_source] = std::move(candidate);
+            } else {
+                scene.sources.push_back(std::move(candidate));
+                scene.selected_source = scene.sources.size() - 1;
+            }
+            scene.source_error.clear();
             save_requested = true;
+        } else {
+            scene.source_error = candidate.image_error;
         }
     }
 
-    bool load_image(const std::filesystem::path& filename)
+    bool load_image(ImageSource& source, const std::filesystem::path& filename)
     {
-        auto& scene = scenes[selected_scene];
         try {
             ComPtr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -284,15 +333,14 @@ struct Preview {
             }
             const auto encoded_name = std::filesystem::path(filename).filename().u8string();
             std::string name(encoded_name.begin(), encoded_name.end());
-            upload_image(width, height, pixels.data());
-            scene.image_name = std::move(name);
-            scene.image_path = filename;
-            scene.loaded_image = true;
-            scene.image_visible = true;
-            scene.image_error.clear();
+            upload_image(source, width, height, pixels.data());
+            source.image_name = std::move(name);
+            source.image_path = filename;
+            source.image_visible = true;
+            source.image_error.clear();
             return true;
         } catch (const std::exception& error) {
-            scene.image_error = error.what();
+            source.image_error = error.what();
             return false;
         }
     }
@@ -365,11 +413,6 @@ struct Preview {
         ImGui::EndChild();
         ImGui::SameLine();
         auto& scene = scenes[selected_scene];
-        if (scene.loaded_image && !scene.image && scene.image_error.empty()) {
-            const bool visible = scene.image_visible;
-            load_image(scene.image_path);
-            scene.image_visible = visible;
-        }
         ImGui::BeginChild("Sources", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
         ImGui::TextUnformatted("Sources");
         constexpr const char* input_types[] = {
@@ -392,26 +435,59 @@ struct Preview {
         ImGui::Button("Start Virtual Camera", ImVec2(-1.0f, 0.0f));
         ImGui::EndDisabled();
         ImGui::Separator();
-        if (scene.loaded_image) {
-            ImGui::TextWrapped("%s", scene.image_name.c_str());
-            if (ImGui::Checkbox("Visible", &scene.image_visible)) {
+        ImGui::TextDisabled("Top of list = front");
+        for (size_t index = 0; index < scene.sources.size(); ++index) {
+            const auto& source = scene.sources[index];
+            ImGui::PushID(source.id.c_str());
+            const auto position = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##Source", index == scene.selected_source)) {
+                scene.selected_source = index;
+                scene.source_error.clear();
                 save_requested = true;
             }
-            if (ImGui::Button("Remove")) {
-                scene.image.Reset();
-                scene.image_name.clear();
-                scene.image_path.clear();
+            ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_Text),
+                                               source.image_name.c_str());
+            ImGui::PopID();
+        }
+        if (!scene.sources.empty()) {
+            auto& source = scene.sources[scene.selected_source];
+            ImGui::Separator();
+            ImGui::TextWrapped("%s", source.image_name.c_str());
+            if (ImGui::Checkbox("Visible", &source.image_visible)) {
                 save_requested = true;
-                scene.loaded_image = false;
-                scene.image_visible = true;
-                scene.image_width = scene.image_height = 0;
-                scene.image_error.clear();
+            }
+            if (!source.image_error.empty()) {
+                ImGui::TextWrapped("%s", source.image_error.c_str());
+            }
+            if (ImGui::Button("Replace Image")) {
+                open_image(window, true);
+            }
+            ImGui::BeginDisabled(scene.selected_source == 0);
+            if (ImGui::Button("Move Up")) {
+                std::swap(scene.sources[scene.selected_source], scene.sources[scene.selected_source - 1]);
+                --scene.selected_source;
+                save_requested = true;
+            }
+            ImGui::EndDisabled();
+            ImGui::BeginDisabled(scene.selected_source + 1 == scene.sources.size());
+            if (ImGui::Button("Move Down")) {
+                std::swap(scene.sources[scene.selected_source], scene.sources[scene.selected_source + 1]);
+                ++scene.selected_source;
+                save_requested = true;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::Button("Remove")) {
+                scene.sources.erase(scene.sources.begin() + scene.selected_source);
+                scene.selected_source = scene.sources.empty() ? 0 :
+                    std::min(scene.selected_source, scene.sources.size() - 1);
+                scene.source_error.clear();
+                save_requested = true;
             }
         } else {
-            ImGui::TextDisabled("No image loaded");
+            ImGui::TextDisabled("No image sources");
         }
-        if (!scene.image_error.empty()) {
-            ImGui::TextWrapped("%s", scene.image_error.c_str());
+        if (!scene.source_error.empty()) {
+            ImGui::TextWrapped("%s", scene.source_error.c_str());
         }
         if (!scene.source_message.empty()) {
             ImGui::TextWrapped("%s", scene.source_message.c_str());
@@ -419,18 +495,27 @@ struct Preview {
         ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("Preview", ImVec2(0, 0));
-        ImGui::TextUnformatted("Preview");
+        ImGui::TextUnformatted("Selected source preview");
         ImGui::Separator();
-        if (scene.image && scene.image_visible) {
-            ImGui::TextDisabled("%s - %u x %u", scene.loaded_image ? "Image" : "Test texture",
-                                scene.image_width, scene.image_height);
-            const auto available = ImGui::GetContentRegionAvail();
-            const float ratio = static_cast<float>(scene.image_width) / scene.image_height;
-            const float width = std::max(1.0f, std::min(available.x, available.y * ratio));
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
-            ImGui::Image(scene.image.Get(), ImVec2(width, width / ratio));
+        if (!scene.sources.empty()) {
+            auto& source = scene.sources[scene.selected_source];
+            if (!source.image && source.image_error.empty()) {
+                const bool visible = source.image_visible;
+                load_image(source, source.image_path);
+                source.image_visible = visible;
+            }
+            if (source.image && source.image_visible) {
+                ImGui::TextDisabled("Image - %u x %u", source.image_width, source.image_height);
+                const auto available = ImGui::GetContentRegionAvail();
+                const float ratio = static_cast<float>(source.image_width) / source.image_height;
+                const float width = std::max(1.0f, std::min(available.x, available.y * ratio));
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
+                ImGui::Image(source.image.Get(), ImVec2(width, width / ratio));
+            } else {
+                ImGui::TextDisabled(source.image_visible ? "Image unavailable" : "Image hidden");
+            }
         } else {
-            ImGui::TextDisabled(scene.loaded_image ? "Image hidden" : "Open an image to preview it.");
+            ImGui::TextDisabled("Add an image source to preview it.");
         }
         ImGui::EndChild();
         ImGui::End();
