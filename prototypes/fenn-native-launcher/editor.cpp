@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -38,6 +40,7 @@ struct Scene {
     bool loaded_image = false;
     bool image_visible = true;
     std::string image_name;
+    std::filesystem::path image_path;
     std::string image_error;
     std::string source_message;
     int selected_input = 0;
@@ -53,6 +56,110 @@ struct Preview {
     size_t selected_scene = 0;
     unsigned next_scene_number = 2;
     char rename_buffer[256] = "Scene 1";
+    std::filesystem::path scenes_file;
+    bool save_requested = false;
+    bool load_failed = false;
+    std::string storage_error;
+
+    void load_scenes()
+    {
+        try {
+            const wchar_t* data_dir = _wgetenv(L"FENN_DATA_DIR");
+            if (data_dir && *data_dir) {
+                scenes_file = std::filesystem::path(data_dir) / L"scenes.json";
+            } else {
+                const wchar_t* app_data = _wgetenv(L"APPDATA");
+                if (!app_data || !*app_data) {
+                    throw std::runtime_error("Scene storage folder is unavailable.");
+                }
+                scenes_file = std::filesystem::path(app_data) /
+                    L"Fenn/plugin-data/fenn-native-launcher-check/scenes.json";
+            }
+            if (!std::filesystem::exists(scenes_file)) {
+                return;
+            }
+            if (std::filesystem::file_size(scenes_file) > 1024 * 1024) {
+                throw std::runtime_error("Scene file is too large.");
+            }
+            std::ifstream input(scenes_file);
+            const auto document = nlohmann::json::parse(input);
+            if (document.at("version") != 1 || !document.at("scenes").is_array() ||
+                document.at("scenes").empty()) {
+                throw std::runtime_error("Unsupported scene file.");
+            }
+            std::vector<Scene> restored;
+            for (const auto& item : document.at("scenes")) {
+                Scene scene{item.at("name").get<std::string>()};
+                if (scene.name.size() > 255 ||
+                    scene.name.find_first_not_of(" \t\r\n") == std::string::npos ||
+                    scene.name.find('\0') != std::string::npos) {
+                    throw std::runtime_error("Invalid scene name.");
+                }
+                scene.image_visible = item.at("visible").get<bool>();
+                const auto path = item.at("image_path").get<std::string>();
+                if (!path.empty()) {
+                    scene.image_path = std::filesystem::u8path(path);
+                    if (!scene.image_path.is_absolute() || path.find('\0') != std::string::npos) {
+                        throw std::runtime_error("Invalid image path.");
+                    }
+                    const auto name = scene.image_path.filename().u8string();
+                    scene.image_name.assign(name.begin(), name.end());
+                    scene.loaded_image = true;
+                }
+                restored.push_back(std::move(scene));
+            }
+            const auto selected = document.at("selected_scene").get<size_t>();
+            const auto next_number = document.at("next_scene_number").get<unsigned>();
+            if (selected >= restored.size() || !next_number) {
+                throw std::runtime_error("Invalid scene selection.");
+            }
+            scenes = std::move(restored);
+            selected_scene = selected;
+            next_scene_number = next_number;
+            std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
+        } catch (const std::exception&) {
+            load_failed = true;
+            storage_error = "Saved scenes could not be loaded. Autosave is paused to preserve the existing file.";
+        }
+    }
+
+    void save_scenes()
+    {
+        if (load_failed) {
+            return;
+        }
+        try {
+            nlohmann::json items = nlohmann::json::array();
+            for (const auto& scene : scenes) {
+                const auto path = scene.image_path.u8string();
+                items.push_back({
+                    {"name", scene.name},
+                    {"visible", scene.image_visible},
+                    {"image_path", std::string(path.begin(), path.end())},
+                });
+            }
+            const nlohmann::json document = {
+                {"version", 1}, {"selected_scene", selected_scene},
+                {"next_scene_number", next_scene_number}, {"scenes", items},
+            };
+            std::filesystem::create_directories(scenes_file.parent_path());
+            auto temporary = scenes_file;
+            temporary += L".tmp";
+            {
+                std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+                output.exceptions(std::ios::failbit | std::ios::badbit);
+                output << document.dump(2);
+                output.close();
+            }
+            if (!MoveFileExW(temporary.c_str(), scenes_file.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                throw std::runtime_error("Could not publish saved scenes.");
+            }
+            storage_error.clear();
+        } catch (const std::exception&) {
+            storage_error = "Scenes could not be saved. Check the storage folder and use Retry Save.";
+        }
+    }
 
     void create_target()
     {
@@ -90,6 +197,7 @@ struct Preview {
             }
         }
         upload_image(width, height, pixels.data());
+        load_scenes();
     }
 
     void upload_image(UINT width, UINT height, const void* pixels)
@@ -131,6 +239,14 @@ struct Preview {
             }
             return;
         }
+        if (load_image(filename)) {
+            save_requested = true;
+        }
+    }
+
+    bool load_image(const std::filesystem::path& filename)
+    {
+        auto& scene = scenes[selected_scene];
         try {
             ComPtr<IWICImagingFactory> factory;
             if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -139,7 +255,7 @@ struct Preview {
             }
             ComPtr<IWICBitmapDecoder> decoder;
             if (FAILED(factory->CreateDecoderFromFilename(
-                    filename, nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder))) {
+                    filename.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder))) {
                 throw std::runtime_error("Cannot read this image. Choose a PNG, JPEG, or BMP file.");
             }
             GUID format{};
@@ -170,11 +286,14 @@ struct Preview {
             std::string name(encoded_name.begin(), encoded_name.end());
             upload_image(width, height, pixels.data());
             scene.image_name = std::move(name);
+            scene.image_path = filename;
             scene.loaded_image = true;
             scene.image_visible = true;
             scene.image_error.clear();
+            return true;
         } catch (const std::exception& error) {
             scene.image_error = error.what();
+            return false;
         }
     }
 
@@ -198,6 +317,12 @@ struct Preview {
         ImGui::TextUnformatted("Fenn Virtual Camera");
         ImGui::SameLine();
         ImGui::TextDisabled("Virtual Camera: stopped");
+        if (!storage_error.empty()) {
+            ImGui::TextWrapped("%s", storage_error.c_str());
+            if (!load_failed && ImGui::Button("Retry Save")) {
+                save_requested = true;
+            }
+        }
         ImGui::Separator();
         const float panel_width = std::min(220.0f, ImGui::GetContentRegionAvail().x * 0.25f);
         ImGui::BeginChild("Scenes", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
@@ -205,6 +330,7 @@ struct Preview {
         if (ImGui::Button("New Scene")) {
             scenes.push_back(Scene{"Scene " + std::to_string(next_scene_number++)});
             selected_scene = scenes.size() - 1;
+            save_requested = true;
             std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
         }
         ImGui::Separator();
@@ -213,6 +339,7 @@ struct Preview {
             const auto position = ImGui::GetCursorScreenPos();
             if (ImGui::Selectable("##Scene", index == selected_scene)) {
                 selected_scene = index;
+                save_requested = true;
                 std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[index].name.c_str());
             }
             ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), scenes[index].name.c_str());
@@ -224,11 +351,13 @@ struct Preview {
         ImGui::BeginDisabled(std::string(rename_buffer).find_first_not_of(" \t\r\n") == std::string::npos);
         if (ImGui::Button("Rename")) {
             scenes[selected_scene].name = rename_buffer;
+            save_requested = true;
         }
         ImGui::EndDisabled();
         ImGui::BeginDisabled(scenes.size() == 1);
         if (ImGui::Button("Delete Scene")) {
             scenes.erase(scenes.begin() + selected_scene);
+            save_requested = true;
             selected_scene = std::min(selected_scene, scenes.size() - 1);
             std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
         }
@@ -236,6 +365,11 @@ struct Preview {
         ImGui::EndChild();
         ImGui::SameLine();
         auto& scene = scenes[selected_scene];
+        if (scene.loaded_image && !scene.image && scene.image_error.empty()) {
+            const bool visible = scene.image_visible;
+            load_image(scene.image_path);
+            scene.image_visible = visible;
+        }
         ImGui::BeginChild("Sources", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
         ImGui::TextUnformatted("Sources");
         constexpr const char* input_types[] = {
@@ -260,10 +394,14 @@ struct Preview {
         ImGui::Separator();
         if (scene.loaded_image) {
             ImGui::TextWrapped("%s", scene.image_name.c_str());
-            ImGui::Checkbox("Visible", &scene.image_visible);
+            if (ImGui::Checkbox("Visible", &scene.image_visible)) {
+                save_requested = true;
+            }
             if (ImGui::Button("Remove")) {
                 scene.image.Reset();
                 scene.image_name.clear();
+                scene.image_path.clear();
+                save_requested = true;
                 scene.loaded_image = false;
                 scene.image_visible = true;
                 scene.image_width = scene.image_height = 0;
@@ -296,6 +434,10 @@ struct Preview {
         }
         ImGui::EndChild();
         ImGui::End();
+        if (save_requested) {
+            save_requested = false;
+            save_scenes();
+        }
         ImGui::Render();
         auto* view = target.Get();
         context->OMSetRenderTargets(1, &view, nullptr);

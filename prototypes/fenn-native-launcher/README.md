@@ -4,9 +4,9 @@ This prototype checks native process launch and JSON controls. Click **Ready** t
 
 The preview starts with a 1280 x 720 immutable RGBA8 D3D11 test texture and uses the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog.
 
-Choose **Image** and click **Add Source** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor replaces the selected scene's GPU preview texture. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. Each scene currently holds one still image. Saving scenes to disk, animation, EXIF orientation, and color-profile processing are future work.
+Choose **Image** and click **Add Source** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor replaces the selected scene's GPU preview texture. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. Each scene currently holds one still image. Animation, EXIF orientation, and color-profile processing are future work.
 
-The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own image and visibility setting for the current session. At least one scene is kept. Select a scene, edit its name, and click **Rename** to apply the change.
+The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own image and visibility setting. At least one scene is kept. Select a scene, edit its name, and click **Rename** to apply the change.
 
 The **Sources** panel has an input selector for images, webcams, video files, screen capture, and window capture. **Add Source** opens the image picker; the other input types are visible but report that capture is not connected yet. Loaded images can be hidden or removed. The **Virtual Camera** section shows that the camera engine is not connected, and its start control is disabled until the Media Foundation engine is implemented.
 
@@ -44,3 +44,12 @@ The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/man
 - Verified Open Image with a generated 240 x 360 portrait PNG through the native picker. The preview matched its dimensions and aspect ratio. Cancel and an unreadable PNG both preserved the previous preview, with an inline error for the unreadable file.
 - Verified that Sources displays the portrait PNG filename, Visible hides and restores the preview, and Remove clears both the source and preview.
 - Verified creating a second scene, renaming it, switching back to a first scene with a hidden image, restoring its visibility, and deleting the second scene. The first scene retained its image, and the final scene's Delete control was disabled.
+- Verified scene storage in an isolated FENN_DATA_DIR. Reopening restored names, image paths, visibility, and selection. A missing image remained listed, could be replaced, and the replacement persisted. Invalid JSON displayed an error and was preserved after an attempted scene edit.
+
+## Scene storage
+
+Scene names, image paths, visibility, and the selected scene autosave after changes. The versioned JSON file is stored at `FENN_DATA_DIR/scenes.json` when Fenn provides that environment variable. A standalone editor uses `%APPDATA%/Fenn/plugin-data/fenn-native-launcher-check/scenes.json`. Updates to the plugin executables preserve this data.
+
+Writes stage a temporary file beside the destination and replace the saved file atomically. If saving fails, the editor shows an error and offers **Retry Save**. An unreadable or unsupported scene file is preserved and autosave is paused. Back up and repair that file before reopening the editor.
+
+Saved images load when their scene is selected. If a file is missing or unreadable, its source remains listed with an error. Choose **Image** and **Add Source** to select a replacement, or remove that source. Visibility and other scenes are preserved. Images are referenced in place and are not copied into the plugin data folder.
