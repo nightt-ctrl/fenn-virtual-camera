@@ -28,4 +28,4 @@ The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/man
 
 - Built a Windows x64 executable with MinGW-w64 GCC 16.2. The protocol smoke test passed, including the click, ignored input, shutdown, and EOF.
 - The installed Fenn host discovered the manifest and started the executable. The host log and the running child process confirmed launch.
-- Clicking the tile in the running Fenn UI remains a manual check. The automation tool did not expose the notch as a targetable window.
+- A manual click in the running Fenn UI changed the tile from **Ready** to **Connected**. The Fenn log confirmed that the plugin received the click.
