@@ -1,55 +1,137 @@
-#define UNICODE
-#define _UNICODE
+#define NOMINMAX
 #include <windows.h>
+#include <d3d11.h>
+#include <wrl/client.h>
 #include <algorithm>
+#include <cstdint>
+#include <stdexcept>
+#include <vector>
+#include "imgui.h"
+#include "imgui_impl_win32.h"
+#include "imgui_impl_dx11.h"
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
 namespace {
+using Microsoft::WRL::ComPtr;
 constexpr wchar_t window_class[] = L"FennEditorPrototype";
+UINT resize_width = 0;
+UINT resize_height = 0;
 
-void paint(HWND window)
+void check(HRESULT result)
 {
-    PAINTSTRUCT paint{};
-    HDC dc = BeginPaint(window, &paint);
-    RECT client{};
-    GetClientRect(window, &client);
-    HBRUSH background = CreateSolidBrush(RGB(23, 26, 30));
-    FillRect(dc, &client, background);
-    DeleteObject(background);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(232, 235, 239));
-    RECT title{24, 20, client.right - 24, 50};
-    DrawTextW(dc, L"Fenn Virtual Camera", -1, &title, DT_LEFT | DT_SINGLELINE);
-    RECT subtitle{24, 48, client.right - 24, 76};
-    SetTextColor(dc, RGB(163, 174, 188));
-    DrawTextW(dc, L"Editor prototype - test image", -1, &subtitle, DT_LEFT | DT_SINGLELINE);
-
-    const int available_width = std::max(16, static_cast<int>(client.right) - 48);
-    const int available_height = std::max(9, static_cast<int>(client.bottom) - 130);
-    const int width = std::min(available_width, available_height * 16 / 9);
-    const int height = width * 9 / 16;
-    const int left = (client.right - width) / 2;
-    const int top = 92 + (available_height - height) / 2;
-    constexpr COLORREF colors[] = {
-        RGB(220, 220, 220), RGB(224, 202, 61), RGB(68, 196, 195),
-        RGB(69, 177, 99), RGB(176, 87, 171), RGB(211, 77, 81), RGB(64, 103, 190),
-    };
-    for (int index = 0; index < 7; ++index) {
-        RECT bar{left + width * index / 7, top, left + width * (index + 1) / 7, top + height};
-        HBRUSH brush = CreateSolidBrush(colors[index]);
-        FillRect(dc, &bar, brush);
-        DeleteObject(brush);
+    if (FAILED(result)) {
+        throw std::runtime_error("Direct3D could not initialize or render the preview.");
     }
-    EndPaint(window, &paint);
 }
+
+struct Preview {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<IDXGISwapChain> swap_chain;
+    ComPtr<ID3D11RenderTargetView> target;
+    ComPtr<ID3D11ShaderResourceView> image;
+
+    void create_target()
+    {
+        ComPtr<ID3D11Texture2D> buffer;
+        check(swap_chain->GetBuffer(0, IID_PPV_ARGS(&buffer)));
+        check(device->CreateRenderTargetView(buffer.Get(), nullptr, &target));
+    }
+
+    void initialize(HWND window)
+    {
+        DXGI_SWAP_CHAIN_DESC description{};
+        description.BufferCount = 2;
+        description.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        description.OutputWindow = window;
+        description.SampleDesc.Count = 1;
+        description.Windowed = TRUE;
+        description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+        check(D3D11CreateDeviceAndSwapChain(
+            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            nullptr, 0, D3D11_SDK_VERSION, &description, &swap_chain,
+            &device, nullptr, &context));
+        create_target();
+
+        constexpr UINT width = 1280;
+        constexpr UINT height = 720;
+        constexpr std::uint32_t colors[] = {
+            0xffdcdcdc, 0xff3dcae0, 0xffc3c444, 0xff63b145,
+            0xffab57b0, 0xff514dd3, 0xffbe6740,
+        };
+        std::vector<std::uint32_t> pixels(width * height);
+        for (UINT y = 0; y < height; ++y) {
+            for (UINT x = 0; x < width; ++x) {
+                pixels[y * width + x] = colors[x * 7 / width];
+            }
+        }
+        D3D11_TEXTURE2D_DESC texture{};
+        texture.Width = width;
+        texture.Height = height;
+        texture.MipLevels = 1;
+        texture.ArraySize = 1;
+        texture.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        texture.SampleDesc.Count = 1;
+        texture.Usage = D3D11_USAGE_IMMUTABLE;
+        texture.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{pixels.data(), width * 4, 0};
+        ComPtr<ID3D11Texture2D> resource;
+        check(device->CreateTexture2D(&texture, &data, &resource));
+        check(device->CreateShaderResourceView(resource.Get(), nullptr, &image));
+    }
+
+    void render()
+    {
+        if (resize_width && resize_height) {
+            context->OMSetRenderTargets(0, nullptr, nullptr);
+            target.Reset();
+            check(swap_chain->ResizeBuffers(0, resize_width, resize_height, DXGI_FORMAT_UNKNOWN, 0));
+            resize_width = resize_height = 0;
+            create_target();
+        }
+        ImGui_ImplDX11_NewFrame();
+        ImGui_ImplWin32_NewFrame();
+        ImGui::NewFrame();
+        const auto* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->WorkPos);
+        ImGui::SetNextWindowSize(viewport->WorkSize);
+        ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_NoDecoration |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::TextUnformatted("Fenn Virtual Camera");
+        ImGui::TextDisabled("Preview texture - 1280 x 720");
+        ImGui::Separator();
+        const auto available = ImGui::GetContentRegionAvail();
+        const float width = std::max(1.0f, std::min(available.x, available.y * 16.0f / 9.0f));
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
+        ImGui::Image(image.Get(), ImVec2(width, width * 9.0f / 16.0f));
+        ImGui::End();
+        ImGui::Render();
+        auto* view = target.Get();
+        context->OMSetRenderTargets(1, &view, nullptr);
+        constexpr float clear[] = {0.08f, 0.09f, 0.11f, 1.0f};
+        context->ClearRenderTargetView(view, clear);
+        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+        const HRESULT presented = swap_chain->Present(1, 0);
+        check(presented);
+        if (presented == DXGI_STATUS_OCCLUDED) {
+            Sleep(100);
+        }
+    }
+};
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
+    if (ImGui_ImplWin32_WndProcHandler(window, message, wparam, lparam)) {
+        return 1;
+    }
     switch (message) {
-    case WM_PAINT:
-        paint(window);
-        return 0;
     case WM_SIZE:
-        InvalidateRect(window, nullptr, FALSE);
+        if (wparam != SIZE_MINIMIZED) {
+            resize_width = LOWORD(lparam);
+            resize_height = HIWORD(lparam);
+        }
         return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
@@ -67,7 +149,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
         SetForegroundWindow(existing);
         return 0;
     }
-    SetProcessDPIAware();
+    ImGui_ImplWin32_EnableDpiAwareness();
     WNDCLASSW type{};
     type.lpfnWndProc = window_proc;
     type.hInstance = instance;
@@ -78,17 +160,66 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     }
     HWND window = CreateWindowExW(
         0, window_class, L"Fenn Virtual Camera - Editor Prototype",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 960, 650,
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1000, 700,
         nullptr, nullptr, instance, nullptr);
     if (!window) {
+        UnregisterClassW(window_class, instance);
         return 1;
     }
-    ShowWindow(window, show);
-    MSG message{};
-    int result;
-    while ((result = GetMessageW(&message, nullptr, 0, 0)) > 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    ImGui::StyleColorsDark();
+    ImGui::GetStyle().WindowPadding = ImVec2(20, 20);
+    const float scale = ImGui_ImplWin32_GetDpiScaleForHwnd(window);
+    ImGui::GetStyle().ScaleAllSizes(scale);
+    ImGui::GetStyle().FontScaleDpi = scale;
+    bool platform_initialized = false;
+    bool renderer_initialized = false;
+    int exit_code = 0;
+    try {
+        Preview preview;
+        preview.initialize(window);
+        platform_initialized = ImGui_ImplWin32_Init(window);
+        renderer_initialized = ImGui_ImplDX11_Init(preview.device.Get(), preview.context.Get());
+        if (!platform_initialized || !renderer_initialized) {
+            throw std::runtime_error("Could not initialize the editor interface.");
+        }
+        ShowWindow(window, show);
+        bool done = false;
+        while (!done) {
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                if (message.message == WM_QUIT) {
+                    done = true;
+                }
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            if (done) {
+                break;
+            }
+            if (IsIconic(window)) {
+                WaitMessage();
+                continue;
+            }
+            preview.render();
+        }
+    } catch (const std::exception& error) {
+        MessageBoxA(window, error.what(), "Fenn editor error", MB_OK | MB_ICONERROR);
+        exit_code = 1;
     }
-    return result == -1 ? 1 : 0;
+    if (renderer_initialized) {
+        ImGui_ImplDX11_Shutdown();
+    }
+    if (platform_initialized) {
+        ImGui_ImplWin32_Shutdown();
+    }
+    ImGui::DestroyContext();
+    if (IsWindow(window)) {
+        DestroyWindow(window);
+    }
+    UnregisterClassW(window_class, instance);
+    return exit_code;
 }
