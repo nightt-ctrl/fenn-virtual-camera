@@ -41,6 +41,8 @@ struct Preview {
     bool image_visible = true;
     std::string image_name;
     std::string image_error;
+    std::string source_message;
+    int selected_input = 0;
 
     void create_target()
     {
@@ -182,13 +184,31 @@ struct Preview {
         ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_NoDecoration |
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::TextUnformatted("Fenn Virtual Camera");
+        ImGui::SameLine();
+        ImGui::TextDisabled("Virtual Camera: stopped");
         ImGui::Separator();
         const float panel_width = std::min(240.0f, ImGui::GetContentRegionAvail().x * 0.32f);
         ImGui::BeginChild("Sources", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
         ImGui::TextUnformatted("Sources");
-        if (ImGui::Button("Open Image")) {
-            open_image(window);
+        constexpr const char* input_types[] = {
+            "Image", "Webcam", "Video file", "Screen capture", "Window capture",
+        };
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::Combo("##InputType", &selected_input, input_types, IM_ARRAYSIZE(input_types));
+        if (ImGui::Button("Add Source", ImVec2(-1.0f, 0.0f))) {
+            if (selected_input == 0) {
+                open_image(window);
+                source_message.clear();
+            } else {
+                source_message = std::string(input_types[selected_input]) + " input is not connected yet.";
+            }
         }
+        ImGui::Separator();
+        ImGui::TextUnformatted("Virtual Camera");
+        ImGui::TextDisabled("Camera engine is not connected");
+        ImGui::BeginDisabled();
+        ImGui::Button("Start Virtual Camera", ImVec2(-1.0f, 0.0f));
+        ImGui::EndDisabled();
         ImGui::Separator();
         if (loaded_image) {
             ImGui::TextWrapped("%s", image_name.c_str());
@@ -206,6 +226,9 @@ struct Preview {
         }
         if (!image_error.empty()) {
             ImGui::TextWrapped("%s", image_error.c_str());
+        }
+        if (!source_message.empty()) {
+            ImGui::TextWrapped("%s", source_message.c_str());
         }
         ImGui::EndChild();
         ImGui::SameLine();

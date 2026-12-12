@@ -6,7 +6,7 @@ The preview starts with a 1280 x 720 immutable RGBA8 D3D11 test texture and uses
 
 Click **Open Image** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor replaces the GPU preview texture. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. The current prototype loads one still image for the session. Scene storage, animation, EXIF orientation, and color-profile processing are future work.
 
-The **Sources** panel shows the loaded image's filename. Toggle **Visible** to hide or restore the preview. **Remove** releases the image texture and clears the preview. Opening another image replaces the current source and makes it visible. Multiple sources and camera integration belong to later milestones.
+The **Sources** panel has an input selector for images, webcams, video files, screen capture, and window capture. **Add Source** opens the image picker; the other input types are visible but report that capture is not connected yet. Loaded images can be hidden or removed. The **Virtual Camera** section shows that the camera engine is not connected, and its start control is disabled until the Media Foundation engine is implemented.
 
 ## Build
 
