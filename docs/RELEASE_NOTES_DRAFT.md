@@ -9,6 +9,7 @@ draft, not an announcement that these features have shipped.
 
 - Fenn plugin controller with a separate native editor, including opening and reopening the editor from Fenn.
 - Expanded Virtual Camera tile dashboard with saved scene details, source/visibility counts, Refresh, and a primary Open Editor action that also brings an existing editor window forward.
+- Compact dashboard spacing so the scene summary and Open Editor action stay together without the oversized header gap.
 - Modern dark interface with rounded controls, improved spacing, sage selection highlights, and bundled Inter fonts.
 - Scenes panel: create, select, rename, and delete scenes.
 - Multiple image sources per scene: add, select, replace, reorder, hide/show, and remove sources.

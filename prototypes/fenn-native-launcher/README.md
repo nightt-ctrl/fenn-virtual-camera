@@ -38,7 +38,7 @@ The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/man
 
 ## Verification
 
-- Dashboard update: the controller built without compiler warnings and the protocol smoke test passed saved-scene summaries for schemas 1–5, missing/corrupt scene handling, refresh, small-tile layout, ignored input, editor launch failure, shutdown, and EOF. Installed Fenn reloaded the new Virtual Camera manifest and controller without view parse errors. Visual review and editor-button testing in the expanded host overlay remain pending; the native UI tool did not expose that overlay as a targetable window.
+- Dashboard update: the controller built without compiler warnings and the protocol smoke test passed saved-scene summaries for schemas 1–5, missing/corrupt scene handling, refresh, small-tile layout, ignored input, editor launch failure, shutdown, and EOF. Installed Fenn reloaded the new Virtual Camera manifest and controller without view parse errors. User screenshots confirmed that the page rendered, but the nested header row expanded and pushed the scene card and editor button below the fold. The header is now flat, with reduced spacing. Final visual confirmation of the compact layout and editor-button testing in the host overlay remain pending; the native UI tool did not expose that overlay as a targetable window.
 
 - Built a Windows x64 executable with MinGW-w64 GCC 16.2. The protocol smoke test passed, including the click, ignored input, shutdown, and EOF.
 - The installed Fenn host discovered the manifest and started the executable. The host log and the running child process confirmed launch.

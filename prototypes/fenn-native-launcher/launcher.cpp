@@ -108,13 +108,10 @@ void draw_dashboard(const SceneSummary& summary, const std::string& launch_error
         details.push_back(warning);
     }
     json children = json::array({
-        {{"type", "row"}, {"gap", 10}, {"align", "center"}, {"children", json::array({
-            icon("video-camera", 30),
-            {{"type", "column"}, {"gap", 3}, {"children", json::array({
-                text("Your camera workspace", "title"), text("Arrange your scene in the editor", "small", "dim"),
-            })}},
-        })}},
-        {{"type", "card"}, {"padding", 14}, {"gap", 7}, {"children", details}},
+        // Keep page headings flat: a row containing a column expands vertically in Fenn.
+        text("Your camera workspace", "title"),
+        text("Arrange your scene in the editor", "small", "dim"),
+        {{"type", "card"}, {"padding", 12}, {"gap", 5}, {"children", details}},
         {{"type", "button"}, {"id", "open_editor"}, {"label", "Open Editor"},
          {"icon", "arrow-square-out"}, {"primary", true}, {"width", 0}},
         text("Camera output is not available yet.", "small", "dim"),
@@ -126,7 +123,7 @@ void draw_dashboard(const SceneSummary& summary, const std::string& launch_error
     }
     send({{"type", "page"},
           {"actions", json::array({{{"id", "refresh"}, {"icon", "arrow-clockwise"}, {"tooltip", "Refresh scene details"}}})},
-          {"view", {{"type", "column"}, {"gap", 12}, {"scroll", true}, {"children", children}}}});
+          {"view", {{"type", "column"}, {"gap", 10}, {"scroll", true}, {"children", children}}}});
 }
 
 bool matches(const json& message, const char* key, const char* expected)
