@@ -61,4 +61,35 @@ int main()
             }
         }
     }
+    auto rotated = start;
+    rotated.rotation = 90;
+    const auto corners = image_corners(rotated);
+    assert(std::abs(corners[0].x - 700) < 1e-6 && std::abs(corners[0].y) < 1e-6);
+    assert(image_contains(rotated, 500, 400));
+    assert(!image_contains(rotated, 150, 250));
+    for (float degrees : {-180.0f, -90.0f, -30.0f, 0.0f, 45.0f, 90.0f, 180.0f}) {
+        rotated.rotation = degrees;
+        for (int corner = 0; corner < 4; ++corner) {
+            const auto delta = rotate_vector({corner == 0 || corner == 3 ? -400.0 : 400.0,
+                                              corner == 0 || corner == 1 ? -200.0 : 200.0}, degrees);
+            const auto resized = resize_image(rotated, corner, delta.x, delta.y);
+            assert(valid_transform(resized) && resized.rotation == degrees);
+            assert(resized.width == 1200 && resized.height == 600);
+            const auto before = image_corners(rotated)[(corner + 2) % 4];
+            const auto after = image_corners(resized)[(corner + 2) % 4];
+            assert(std::hypot(before.x - after.x, before.y - after.y) <= 0.71);
+            for (int edge : {-transform_limit, transform_limit}) {
+                auto offset = rotated;
+                offset.x = offset.y = edge;
+                for (double extreme : {-1e8, 1e8}) {
+                    assert(valid_transform(resize_image(offset, corner, extreme, extreme)));
+                }
+            }
+        }
+    }
+    rotated.rotation = std::numeric_limits<float>::quiet_NaN();
+    assert(!valid_transform(rotated));
+    rotated.rotation = 181;
+    assert(!valid_transform(rotated));
+    assert(fit_image_to_canvas(480, 240).rotation == 0);
 }

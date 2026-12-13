@@ -59,13 +59,13 @@ Saved images load when their source is selected. If a file is missing or unreada
 
 The preview displays the selected source. Combining sources into a camera frame is pending integration with the camera engine. Source order is stored top-first for that future integration.
 
-The scene file now uses version 3. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 3. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
+The scene file now uses version 4. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 4. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
 
 ## Editor layout
 
 The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected image's thumbnail, replacement action, and visibility control. Hover the toolbar icons for their action names.
 
-The camera start button remains disabled pending engine integration. Position, size, and opacity edit the selected image on an editor-only 1920 x 1080 canvas. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
+The camera start button remains disabled pending engine integration. Position, size, rotation, and opacity edit the selected image on an editor-only 1920 x 1080 canvas. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
 
 The design review used [unslop by Damir Sokolovsky](https://heydamir.design/unslop), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -83,9 +83,13 @@ In the selected-source preview, drag the image to move it or drag a corner handl
 
 Verified preview dragging on Windows with an isolated 800 x 400 image transform: moving updated X/Y, bottom-right resizing produced 962 x 481, and top-left resizing produced 854 x 427 while retaining the bottom-right anchor. Reopening restored the final placement and dimensions. Geometry regression tests cover all four corner anchors, proportional resizing, movement, and extreme coordinate/size bounds.
 
-New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
+Rotation uses degrees from -180 to 180 around the image center; positive values turn clockwise. Drag the Rotation number (0.5 degrees per mouse pixel), or double-click/Ctrl+click to type an angle. X/Y continues to describe the unrotated image rectangle. The preview outline, corner handles, hit testing, and proportional resizing follow the rotated image. Opposite-corner anchoring allows subpixel rounding when saved integer positions change.
 
-Version 3 stores an optional transform per source. Version 1 and 2 files remain readable. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.
+Verified rotation on Windows: scrubbing to 45 degrees rotated the preview and handles; movement and proportional corner resizing worked at that angle; exact entry of -30 degrees persisted after reopening; Reset transform restored zero rotation. Geometry tests cover rotated hit testing, every corner at seven angles, fixed opposite corners, bounds, and invalid angles. An isolated D3D11 WARP integration check passed rotated quad geometry, rotation save/load and replacement preservation, version 3 migration to zero rotation, and invalid-angle file preservation.
+
+New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit, zero rotation, and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
+
+Version 4 stores an optional transform per source, including rotation. Version 1, 2, and 3 files remain readable, with zero rotation for older transforms. Invalid angles pause autosave to preserve the original file. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.
 
 Run the geometry regression test from this directory with `g++ -std=c++20 transform_test.cpp -o build/transform-test.exe`, then run `build/transform-test.exe`.
 

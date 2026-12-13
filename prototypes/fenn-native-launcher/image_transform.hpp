@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -15,6 +16,7 @@ struct ImageTransform {
     int width = preview_canvas_width;
     int height = preview_canvas_height;
     float opacity = 1.0f;
+    float rotation = 0.0f; // Clockwise degrees around the image center.
 };
 
 inline bool valid_transform(const ImageTransform& value)
@@ -23,7 +25,8 @@ inline bool valid_transform(const ImageTransform& value)
         value.y >= -transform_limit && value.y <= transform_limit &&
         value.width >= 1 && value.width <= transform_limit &&
         value.height >= 1 && value.height <= transform_limit &&
-        std::isfinite(value.opacity) && value.opacity >= 0 && value.opacity <= 1;
+        std::isfinite(value.opacity) && value.opacity >= 0 && value.opacity <= 1 &&
+        std::isfinite(value.rotation) && value.rotation >= -180 && value.rotation <= 180;
 }
 
 inline ImageTransform fit_image_to_canvas(unsigned width, unsigned height)
@@ -51,31 +54,68 @@ inline ImageTransform move_image(const ImageTransform& start, double dx, double 
     return result;
 }
 
-// Corner order: top-left, top-right, bottom-right, bottom-left.
+struct TransformPoint { double x, y; };
+
+inline TransformPoint rotate_vector(TransformPoint point, double degrees)
+{
+    const double radians = degrees * 3.14159265358979323846 / 180.0;
+    const double cosine = std::cos(radians), sine = std::sin(radians);
+    return {point.x * cosine - point.y * sine, point.x * sine + point.y * cosine};
+}
+
+// Corner order follows texture coordinates, even when the image is rotated.
+inline std::array<TransformPoint, 4> image_corners(const ImageTransform& value)
+{
+    const double half_width = value.width * 0.5, half_height = value.height * 0.5;
+    std::array<TransformPoint, 4> corners{{{-half_width, -half_height}, {half_width, -half_height},
+                                         {half_width, half_height}, {-half_width, half_height}}};
+    for (auto& point : corners) {
+        point = rotate_vector(point, value.rotation);
+        point.x += value.x + half_width;
+        point.y += value.y + half_height;
+    }
+    return corners;
+}
+
+inline bool image_contains(const ImageTransform& value, double x, double y)
+{
+    const auto local = rotate_vector({x - value.x - value.width * 0.5,
+                                     y - value.y - value.height * 0.5}, -value.rotation);
+    return std::abs(local.x) <= value.width * 0.5 && std::abs(local.y) <= value.height * 0.5;
+}
+
+// Corner order: top-left, top-right, bottom-right, bottom-left in image space.
 // Keep the opposite corner fixed and preserve the starting aspect ratio.
 inline ImageTransform resize_image(const ImageTransform& start, int corner, double dx, double dy)
 {
     const bool left = corner == 0 || corner == 3;
     const bool top = corner == 0 || corner == 1;
-    const int anchor_x = start.x + start.width;
-    const int anchor_y = start.y + start.height;
-    const int min_width = left ? std::max(1, anchor_x - transform_limit) : 1;
-    const int min_height = top ? std::max(1, anchor_y - transform_limit) : 1;
-    const int max_width = left ? std::min(transform_limit, anchor_x + transform_limit) : transform_limit;
-    const int max_height = top ? std::min(transform_limit, anchor_y + transform_limit) : transform_limit;
-    const double min_scale = std::max(static_cast<double>(min_width) / start.width,
-                                     static_cast<double>(min_height) / start.height);
-    const double max_scale = std::min(static_cast<double>(max_width) / start.width,
-                                     static_cast<double>(max_height) / start.height);
     const double width = start.width;
     const double height = start.height;
+    const auto delta = rotate_vector({dx, dy}, -start.rotation);
+    const auto anchor_offset = rotate_vector({left ? width * 0.5 : -width * 0.5,
+                                              top ? height * 0.5 : -height * 0.5}, start.rotation);
+    double min_scale = std::max(1.0 / width, 1.0 / height);
+    double max_scale = std::min(transform_limit / width, transform_limit / height);
+    auto constrain_position = [&](double position, double coefficient) {
+        if (std::abs(coefficient) < 1e-9) return;
+        double low = 1 + (position - transform_limit) / coefficient;
+        double high = 1 + (position + transform_limit) / coefficient;
+        if (low > high) std::swap(low, high);
+        min_scale = std::max(min_scale, low);
+        max_scale = std::min(max_scale, high);
+    };
+    constrain_position(start.x, width * 0.5 + anchor_offset.x);
+    constrain_position(start.y, height * 0.5 + anchor_offset.y);
     const double factor = std::clamp(1.0 +
-        (width * (left ? -dx : dx) + height * (top ? -dy : dy)) /
+        (width * (left ? -delta.x : delta.x) + height * (top ? -delta.y : delta.y)) /
         (width * width + height * height), min_scale, max_scale);
     auto result = start;
-    result.width = std::clamp(static_cast<int>(std::lround(width * factor)), min_width, max_width);
-    result.height = std::clamp(static_cast<int>(std::lround(height * factor)), min_height, max_height);
-    if (left) result.x = anchor_x - result.width;
-    if (top) result.y = anchor_y - result.height;
+    result.width = std::clamp(static_cast<int>(std::lround(width * factor)), 1, transform_limit);
+    result.height = std::clamp(static_cast<int>(std::lround(height * factor)), 1, transform_limit);
+    const auto new_offset = rotate_vector({left ? result.width * 0.5 : -result.width * 0.5,
+                                           top ? result.height * 0.5 : -result.height * 0.5}, start.rotation);
+    result = move_image(result, (width - result.width) * 0.5 + anchor_offset.x - new_offset.x,
+                                (height - result.height) * 0.5 + anchor_offset.y - new_offset.y);
     return result;
 }

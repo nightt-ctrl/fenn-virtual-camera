@@ -219,7 +219,7 @@ struct Preview {
             std::ifstream input(scenes_file);
             const auto document = nlohmann::json::parse(input);
             if ((document.at("version") != 1 && document.at("version") != 2 &&
-                 document.at("version") != 3) || !document.at("scenes").is_array() ||
+                 document.at("version") != 3 && document.at("version") != 4) || !document.at("scenes").is_array() ||
                 document.at("scenes").empty()) {
                 throw std::runtime_error("Unsupported scene file.");
             }
@@ -263,7 +263,7 @@ struct Preview {
                     }
                     const auto name = source.image_path.filename().u8string();
                     source.image_name.assign(name.begin(), name.end());
-                    if (document.at("version") == 3 && !entry.at("transform").is_null()) {
+                    if ((document.at("version") == 3 || document.at("version") == 4) && !entry.at("transform").is_null()) {
                         const auto& saved = entry.at("transform");
                         ImageTransform transform;
                         int* fields[] = {&transform.x, &transform.y, &transform.width, &transform.height};
@@ -283,6 +283,7 @@ struct Preview {
                             *fields[index] = static_cast<int>(number);
                         }
                         transform.opacity = saved.at("opacity").get<float>();
+                        if (document.at("version") == 4) transform.rotation = saved.at("rotation").get<float>();
                         if (!valid_transform(transform)) {
                             throw std::runtime_error("Invalid source transform.");
                         }
@@ -326,7 +327,7 @@ struct Preview {
                     if (source.transform) {
                         const auto& value = *source.transform;
                         transform = {{"x", value.x}, {"y", value.y}, {"width", value.width},
-                                     {"height", value.height}, {"opacity", value.opacity}};
+                                     {"height", value.height}, {"opacity", value.opacity}, {"rotation", value.rotation}};
                     }
                     sources.push_back({
                         {"id", source.id}, {"visible", source.image_visible},
@@ -340,7 +341,7 @@ struct Preview {
                 });
             }
             const nlohmann::json document = {
-                {"version", 3}, {"selected_scene", selected_scene},
+                {"version", 4}, {"selected_scene", selected_scene},
                 {"next_scene_number", next_scene_number}, {"scenes", items},
             };
             const auto serialized = document.dump(2);
@@ -713,6 +714,15 @@ struct Preview {
             changed = true;
         }
         ImGui::SetItemTooltip("Drag left to decrease, right to increase.\nDouble-click or Ctrl+click to type a value.");
+        ImGui::TextUnformatted("Rotation");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::DragFloat("##rotation", &transform.rotation, 0.5f, -180, 180,
+                             "%.1f deg", ImGuiSliderFlags_AlwaysClamp)) {
+            if (!std::isfinite(transform.rotation)) transform.rotation = source.transform->rotation;
+            transform.rotation = std::clamp(transform.rotation, -180.0f, 180.0f);
+            changed = true;
+        }
+        ImGui::SetItemTooltip("Drag to rotate around the image center.\nPositive angles rotate clockwise. Double-click to type.");
         ImGui::TextUnformatted("Opacity");
         ImGui::SetNextItemWidth(-1);
         if (ImGui::SliderFloat("##opacity", &opacity, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
@@ -769,9 +779,12 @@ struct Preview {
         if (source.image && source.image_visible && source.transform) {
             retained.push_back(source.image);
             auto corners_for = [&](const ImageTransform& value) {
-                const ImVec2 low(origin.x + value.x * scale, origin.y + value.y * scale);
-                const ImVec2 high(low.x + value.width * scale, low.y + value.height * scale);
-                return std::array<ImVec2, 4>{low, ImVec2(high.x, low.y), high, ImVec2(low.x, high.y)};
+                const auto points = image_corners(value);
+                std::array<ImVec2, 4> result;
+                for (int index = 0; index < 4; ++index)
+                    result[index] = ImVec2(origin.x + static_cast<float>(points[index].x) * scale,
+                                           origin.y + static_cast<float>(points[index].y) * scale);
+                return result;
             };
             const float handle_radius = 5 * ui_scale;
             const float hit_radius = 9 * ui_scale;
@@ -793,10 +806,10 @@ struct Preview {
                         break;
                     }
                 }
-                if (!hit && mouse.x >= std::max(origin.x, corners[0].x) &&
-                    mouse.x <= std::min(end.x, corners[2].x) &&
-                    mouse.y >= std::max(origin.y, corners[0].y) &&
-                    mouse.y <= std::min(end.y, corners[2].y)) hit = 1;
+                if (!hit && mouse.x >= origin.x && mouse.x <= end.x &&
+                    mouse.y >= origin.y && mouse.y <= end.y &&
+                    image_contains(*source.transform, (mouse.x - origin.x) / scale,
+                                   (mouse.y - origin.y) / scale)) hit = 1;
             }
             if (ImGui::IsItemActivated()) {
                 preview_drag_mode = hit;
@@ -818,17 +831,25 @@ struct Preview {
             }
             const int cursor_mode = active ? preview_drag_mode : hit;
             if (cursor_mode == 1) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-            else if (cursor_mode >= 2) ImGui::SetMouseCursor(
-                cursor_mode == 2 || cursor_mode == 4 ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW);
+            else if (cursor_mode >= 2) {
+                const auto point = image_corners(*source.transform)[cursor_mode - 2];
+                const auto& value = *source.transform;
+                double angle = std::atan2(point.y - value.y - value.height * 0.5,
+                                         point.x - value.x - value.width * 0.5) * 180 / 3.14159265358979323846;
+                const int direction = (static_cast<int>(std::lround(angle / 45)) % 4 + 4) % 4;
+                const ImGuiMouseCursor cursors[] = {ImGuiMouseCursor_ResizeEW, ImGuiMouseCursor_ResizeNWSE,
+                                                   ImGuiMouseCursor_ResizeNS, ImGuiMouseCursor_ResizeNESW};
+                ImGui::SetMouseCursor(cursors[direction]);
+            }
             ImGui::PopID();
             const auto& transform = *source.transform;
-            const ImVec2 low(origin.x + transform.x * scale, origin.y + transform.y * scale);
-            const ImVec2 high(low.x + transform.width * scale, low.y + transform.height * scale);
+            const auto points = corners_for(transform);
             draw->PushClipRect(origin, end, true);
-            draw->AddImage(source.image.Get(), low, high, ImVec2(0, 0), ImVec2(1, 1),
+            draw->AddImageQuad(source.image.Get(), points[0], points[1], points[2], points[3],
+                           ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1),
                            ImGui::GetColorU32(ImVec4(1, 1, 1, transform.opacity)));
-            draw->AddRect(low, high, ImGui::GetColorU32(ImGuiCol_NavCursor));
-            for (const auto point : corners_for(transform)) {
+            draw->AddPolyline(points.data(), 4, ImGui::GetColorU32(ImGuiCol_NavCursor), ImDrawFlags_Closed, 1.0f);
+            for (const auto point : points) {
                 draw->AddRectFilled(ImVec2(point.x - handle_radius, point.y - handle_radius),
                     ImVec2(point.x + handle_radius, point.y + handle_radius),
                     ImGui::GetColorU32(ImGuiCol_NavCursor), 2 * ui_scale);
