@@ -1,0 +1,27 @@
+# Release notes draft
+
+User requirement: when preparing the release announcement and Discord update log,
+include all features and improvements added during development, including the
+draggable transform values. Keep this list current as work continues. This is a
+draft, not an announcement that these features have shipped.
+
+## Features to mention
+
+- Fenn plugin controller with a separate native editor, including opening and reopening the editor from Fenn.
+- Modern dark interface with rounded controls, improved spacing, sage selection highlights, and bundled Inter fonts.
+- Scenes panel: create, select, rename, and delete scenes.
+- Multiple image sources per scene: add, select, replace, reorder, hide/show, and remove sources.
+- Selected-source image preview and Properties sidebar.
+- Per-source position X/Y, width, height, and opacity controls with live preview updates.
+- Draggable position and size numbers: drag left to decrease, right to increase; double-click or Ctrl+click to enter an exact value.
+- Reset transform to fit and center the image with full opacity.
+- Saved scenes, source order, visibility, selections, and transforms restored after reopening.
+- Older scene-file migration, atomic saving, preservation of unreadable scene data, and missing-image replacement handling.
+
+## Before announcing
+
+Review the completed changes across both developers' branches and update this
+list with later additions and fixes. Verify which features are included in the
+actual release build. Camera start/output, multi-source composition, and live
+preview inside the Fenn tile are not implemented by the editor work listed here;
+describe them only after their integration and testing are complete.
