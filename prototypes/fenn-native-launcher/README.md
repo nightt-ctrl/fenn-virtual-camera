@@ -77,6 +77,8 @@ The bundled Inter fonts are unchanged files from [Inter 4.1](https://github.com/
 
 Position X/Y uses pixels from the top-left of the 1920 x 1080 preview canvas. Size W/H is independent per axis, with positive dimensions up to 16384 pixels. Position supports negative coordinates and values up to 16384 pixels in either direction. Images are clipped to the canvas. Opacity combines with the image's existing alpha channel.
 
+Drag any position or size value left to decrease it or right to increase it (one canvas pixel per mouse pixel). Double-click or Ctrl+click a value to type an exact number. Both dragging and typing respect the same bounds.
+
 New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
 
 Version 3 stores an optional transform per source. Version 1 and 2 files remain readable. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.

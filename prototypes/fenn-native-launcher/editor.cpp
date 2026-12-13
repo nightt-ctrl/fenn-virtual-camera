@@ -693,18 +693,22 @@ struct Preview {
         bool changed = false;
         ImGui::TextUnformatted("Position (X, Y)");
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputInt2("##position", position)) {
+        if (ImGui::DragInt2("##position", position, 1.0f, -transform_limit, transform_limit,
+                            "%d", ImGuiSliderFlags_AlwaysClamp)) {
             transform.x = std::clamp(position[0], -transform_limit, transform_limit);
             transform.y = std::clamp(position[1], -transform_limit, transform_limit);
             changed = true;
         }
+        ImGui::SetItemTooltip("Drag left to decrease, right to increase.\nDouble-click or Ctrl+click to type a value.");
         ImGui::TextUnformatted("Size (W, H)");
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::InputInt2("##dimensions", dimensions)) {
+        if (ImGui::DragInt2("##dimensions", dimensions, 1.0f, 1, transform_limit,
+                            "%d", ImGuiSliderFlags_AlwaysClamp)) {
             transform.width = std::clamp(dimensions[0], 1, transform_limit);
             transform.height = std::clamp(dimensions[1], 1, transform_limit);
             changed = true;
         }
+        ImGui::SetItemTooltip("Drag left to decrease, right to increase.\nDouble-click or Ctrl+click to type a value.");
         ImGui::TextUnformatted("Opacity");
         ImGui::SetNextItemWidth(-1);
         if (ImGui::SliderFloat("##opacity", &opacity, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
