@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
+#include <dwmapi.h>
 #include <commdlg.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -25,6 +26,96 @@ using Microsoft::WRL::ComPtr;
 constexpr wchar_t window_class[] = L"FennEditorPrototype";
 UINT resize_width = 0;
 UINT resize_height = 0;
+float ui_scale = 1.0f;
+ImFont* heading_font = nullptr;
+
+enum class Tool { Add, Edit, Remove, Up, Down, Eye };
+
+bool tool_button(const char* id, Tool tool, const char* tooltip)
+{
+    ImGui::PushID(id);
+    const bool clicked = ImGui::Button("##tool", ImVec2(32 * ui_scale, 32 * ui_scale));
+    const auto low = ImGui::GetItemRectMin();
+    const auto high = ImGui::GetItemRectMax();
+    const ImVec2 center((low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f);
+    const float unit = ui_scale;
+    const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+    auto* draw = ImGui::GetWindowDrawList();
+    auto line = [&](float x1, float y1, float x2, float y2) {
+        draw->AddLine(ImVec2(center.x + x1 * unit, center.y + y1 * unit),
+                      ImVec2(center.x + x2 * unit, center.y + y2 * unit), color, 1.5f * unit);
+    };
+    switch (tool) {
+    case Tool::Add:
+        line(-6, 0, 6, 0);
+        line(0, -6, 0, 6);
+        break;
+    case Tool::Edit:
+        line(-5, 5, 5, -5);
+        line(-5, 5, -6, 7);
+        line(-6, 7, -3, 6);
+        line(3, -6, 6, -3);
+        break;
+    case Tool::Remove:
+        line(-6, -4, 6, -4);
+        line(-2, -7, 2, -7);
+        line(-4, -4, -4, 6);
+        line(-4, 6, 4, 6);
+        line(4, 6, 4, -4);
+        line(-1, -1, -1, 3);
+        line(1, -1, 1, 3);
+        break;
+    case Tool::Up:
+        line(0, 6, 0, -6);
+        line(-5, -1, 0, -6);
+        line(5, -1, 0, -6);
+        break;
+    case Tool::Down:
+        line(0, -6, 0, 6);
+        line(-5, 1, 0, 6);
+        line(5, 1, 0, 6);
+        break;
+    case Tool::Eye:
+        draw->AddBezierCubic(ImVec2(center.x - 7 * unit, center.y),
+            ImVec2(center.x - 3 * unit, center.y - 6 * unit),
+            ImVec2(center.x + 3 * unit, center.y - 6 * unit),
+            ImVec2(center.x + 7 * unit, center.y), color, 1.5f * unit);
+        draw->AddBezierCubic(ImVec2(center.x - 7 * unit, center.y),
+            ImVec2(center.x - 3 * unit, center.y + 6 * unit),
+            ImVec2(center.x + 3 * unit, center.y + 6 * unit),
+            ImVec2(center.x + 7 * unit, center.y), color, 1.5f * unit);
+        draw->AddCircle(center, 2 * unit, color, 12, 1.5f * unit);
+        break;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("%s", tooltip);
+    }
+    ImGui::PopID();
+    return clicked;
+}
+
+bool list_row(const char* label, bool selected, float width = 0)
+{
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
+    const bool clicked = ImGui::Selectable("##row", selected, 0, ImVec2(width, 36 * ui_scale));
+    ImGui::PopStyleColor(3);
+    const auto low = ImGui::GetItemRectMin();
+    const auto high = ImGui::GetItemRectMax();
+    auto* draw = ImGui::GetWindowDrawList();
+    const auto background = selected ? ImGuiCol_Header :
+        (ImGui::IsItemHovered() ? ImGuiCol_HeaderHovered : ImGuiCol_ChildBg);
+    draw->AddRectFilled(low, high, ImGui::GetColorU32(background), 6 * ui_scale);
+    draw->PushClipRect(low, high, true);
+    draw->AddText(ImVec2(low.x + 12 * ui_scale, low.y + (36 * ui_scale - ImGui::GetFontSize()) * 0.5f),
+                  ImGui::GetColorU32(ImGuiCol_Text), label);
+    draw->PopClipRect();
+    if (ImGui::IsItemFocused()) {
+        draw->AddRect(low, high, ImGui::GetColorU32(ImGuiCol_NavCursor), 6 * ui_scale);
+    }
+    return clicked;
+}
 
 void check(HRESULT result)
 {
@@ -345,6 +436,249 @@ struct Preview {
         }
     }
 
+    void select_scene(size_t index)
+    {
+        selected_scene = index;
+        std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[index].name.c_str());
+        save_requested = true;
+    }
+
+    void draw_scenes()
+    {
+        ImGui::PushFont(heading_font);
+        ImGui::TextUnformatted("Scenes");
+        ImGui::PopFont();
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 112 * ui_scale);
+        if (tool_button("New scene", Tool::Add, "New scene")) {
+            scenes.push_back(Scene{"Scene " + std::to_string(next_scene_number++)});
+            select_scene(scenes.size() - 1);
+        }
+        ImGui::SameLine();
+        if (tool_button("Rename scene", Tool::Edit, "Rename scene")) {
+            std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
+            ImGui::OpenPopup("Rename scene");
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(scenes.size() == 1);
+        if (tool_button("Delete scene", Tool::Remove, "Delete scene")) {
+            scenes.erase(scenes.begin() + selected_scene);
+            select_scene(std::min(selected_scene, scenes.size() - 1));
+        }
+        ImGui::EndDisabled();
+        if (ImGui::BeginPopup("Rename scene")) {
+            ImGui::TextUnformatted("Scene name");
+            ImGui::SetNextItemWidth(220 * ui_scale);
+            ImGui::InputText("##name", rename_buffer, sizeof(rename_buffer));
+            ImGui::BeginDisabled(std::string(rename_buffer).find_first_not_of(" \t\r\n") == std::string::npos);
+            if (ImGui::Button("Save name")) {
+                scenes[selected_scene].name = rename_buffer;
+                save_requested = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::EndPopup();
+        }
+        ImGui::Spacing();
+        ImGui::BeginChild("Scene list", ImVec2(0, 0));
+        for (size_t index = 0; index < scenes.size(); ++index) {
+            ImGui::PushID(static_cast<int>(index));
+            if (list_row(scenes[index].name.c_str(), index == selected_scene)) {
+                select_scene(index);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+    }
+
+    void draw_sources(HWND window)
+    {
+        auto& scene = scenes[selected_scene];
+        ImGui::PushFont(heading_font);
+        ImGui::TextUnformatted("Sources");
+        ImGui::PopFont();
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 152 * ui_scale);
+        if (tool_button("Add source", Tool::Add, "Add source")) {
+            ImGui::OpenPopup("Add source");
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(scene.sources.empty());
+        if (tool_button("Remove source", Tool::Remove, "Remove selected source")) {
+            scene.sources.erase(scene.sources.begin() + scene.selected_source);
+            scene.selected_source = scene.sources.empty() ? 0 :
+                std::min(scene.selected_source, scene.sources.size() - 1);
+            scene.source_error.clear();
+            save_requested = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(scene.sources.empty() || scene.selected_source == 0);
+        if (tool_button("Move up", Tool::Up, "Move source up")) {
+            std::swap(scene.sources[scene.selected_source], scene.sources[scene.selected_source - 1]);
+            --scene.selected_source;
+            save_requested = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(scene.sources.empty() || scene.selected_source + 1 == scene.sources.size());
+        if (tool_button("Move down", Tool::Down, "Move source down")) {
+            std::swap(scene.sources[scene.selected_source], scene.sources[scene.selected_source + 1]);
+            ++scene.selected_source;
+            save_requested = true;
+        }
+        ImGui::EndDisabled();
+        if (ImGui::BeginPopup("Add source")) {
+            constexpr const char* types[] = {"Image", "Webcam", "Video file", "Screen capture", "Window capture"};
+            ImGui::SetNextItemWidth(220 * ui_scale);
+            ImGui::Combo("##type", &scene.selected_input, types, IM_ARRAYSIZE(types));
+            if (ImGui::Button("Add source")) {
+                ImGui::CloseCurrentPopup();
+                if (scene.selected_input == 0) {
+                    open_image(window);
+                    scene.source_message.clear();
+                } else {
+                    scene.source_message = std::string(types[scene.selected_input]) + " input is not connected yet.";
+                }
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::Spacing();
+        ImGui::BeginChild("Source list", ImVec2(0, 0));
+        if (scene.sources.empty()) {
+            ImGui::TextDisabled("Add a source with +");
+        }
+        for (size_t index = 0; index < scene.sources.size(); ++index) {
+            auto& source = scene.sources[index];
+            ImGui::PushID(source.id.c_str());
+            const float width = std::max(40 * ui_scale, ImGui::GetContentRegionAvail().x - 40 * ui_scale);
+            if (list_row(source.image_name.c_str(), index == scene.selected_source, width)) {
+                scene.selected_source = index;
+                scene.source_error.clear();
+                save_requested = true;
+            }
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(
+                source.image_visible ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+            if (tool_button("Visibility", Tool::Eye, source.image_visible ? "Hide source" : "Show source")) {
+                source.image_visible = !source.image_visible;
+                save_requested = true;
+            }
+            ImGui::PopStyleColor();
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+    }
+
+    void draw_properties(HWND window, std::vector<ComPtr<ID3D11ShaderResourceView>>& retained)
+    {
+        auto& scene = scenes[selected_scene];
+        ImGui::PushFont(heading_font);
+        ImGui::TextUnformatted("Properties");
+        ImGui::PopFont();
+        ImGui::Spacing();
+        if (!scene.source_error.empty()) {
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s", scene.source_error.c_str());
+        }
+        if (!scene.source_message.empty()) {
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s", scene.source_message.c_str());
+        }
+
+        if (scene.sources.empty()) {
+            ImGui::TextWrapped("Select an image source to view its properties");
+            return;
+        }
+        auto& source = scene.sources[scene.selected_source];
+        if (!source.image && source.image_error.empty()) {
+            const bool visible = source.image_visible;
+            load_image(source, source.image_path);
+            source.image_visible = visible;
+        }
+        ImGui::TextWrapped("%s", source.image_name.c_str());
+        ImGui::Spacing();
+        if (source.image) {
+            retained.push_back(source.image);
+            const float width = ImGui::GetContentRegionAvail().x;
+            const float height = std::min(140 * ui_scale, width * source.image_height / source.image_width);
+            const float fitted_width = height * source.image_width / source.image_height;
+            ImGui::Image(source.image.Get(), ImVec2(fitted_width, height));
+        }
+        ImGui::Spacing();
+        if (ImGui::Button("Replace image", ImVec2(-1, 0))) {
+            open_image(window, true);
+        }
+        if (ImGui::Checkbox("Visible in scene", &source.image_visible)) {
+            save_requested = true;
+        }
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::PushFont(heading_font);
+        ImGui::TextUnformatted("Transform");
+        ImGui::PopFont();
+        ImGui::TextDisabled("Editing coming next");
+        ImGui::Spacing();
+        ImGui::BeginDisabled();
+        int position[] = {0, 0};
+        int dimensions[] = {static_cast<int>(source.image_width), static_cast<int>(source.image_height)};
+        float rotation = 0;
+        int opacity = 100;
+        ImGui::TextUnformatted("Position");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputInt2("##position", position);
+        ImGui::TextUnformatted("Size");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputInt2("##dimensions", dimensions);
+        ImGui::TextUnformatted("Rotation");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputFloat("##rotation", &rotation, 0, 0, "%.0f deg");
+        ImGui::TextUnformatted("Opacity");
+        ImGui::SetNextItemWidth(-1);
+        ImGui::SliderInt("##opacity", &opacity, 0, 100, "%d%%");
+        ImGui::Spacing();
+        ImGui::Button("Reset transform", ImVec2(-1, 0));
+        ImGui::EndDisabled();
+        if (!source.image_error.empty()) {
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s", source.image_error.c_str());
+        }
+    }
+
+    void draw_preview(std::vector<ComPtr<ID3D11ShaderResourceView>>& retained)
+    {
+        ImGui::TextDisabled("Selected source preview");
+        auto& scene = scenes[selected_scene];
+        if (scene.sources.empty()) {
+            ImGui::TextUnformatted("Add an image source to begin");
+            return;
+        }
+        auto& source = scene.sources[scene.selected_source];
+        if (!source.image && source.image_error.empty()) {
+            const bool visible = source.image_visible;
+            load_image(source, source.image_path);
+            source.image_visible = visible;
+        }
+        const float footer = 28 * ui_scale;
+        const auto available = ImGui::GetContentRegionAvail();
+        const float height = std::max(1.0f, available.y - footer);
+        const auto position = ImGui::GetCursorScreenPos();
+        if (source.image && source.image_visible) {
+            retained.push_back(source.image);
+            const float ratio = static_cast<float>(source.image_width) / source.image_height;
+            const float width = std::max(1.0f, std::min(available.x, height * ratio));
+            ImGui::SetCursorScreenPos(ImVec2(position.x + (available.x - width) * 0.5f,
+                position.y + (height - width / ratio) * 0.5f));
+            ImGui::Image(source.image.Get(), ImVec2(width, width / ratio));
+        } else {
+            ImGui::TextDisabled(source.image_visible ? "Image unavailable" : "Source hidden");
+        }
+        ImGui::SetCursorScreenPos(ImVec2(position.x, position.y + height + 8 * ui_scale));
+        ImGui::TextDisabled("%u x %u", source.image_width, source.image_height);
+        ImGui::SameLine();
+        ImGui::TextDisabled("  |  Fit");
+    }
+
+
     void render(HWND window)
     {
         if (resize_width && resize_height) {
@@ -362,161 +696,64 @@ struct Preview {
         ImGui::SetNextWindowSize(viewport->WorkSize);
         ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_NoDecoration |
             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-        ImGui::TextUnformatted("Fenn Virtual Camera");
+        // Keep any texture submitted this frame alive through list edits and replacement.
+        std::vector<ComPtr<ID3D11ShaderResourceView>> retained;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Scene");
         ImGui::SameLine();
-        ImGui::TextDisabled("Virtual Camera: stopped");
+        ImGui::SetNextItemWidth(240 * ui_scale);
+        if (ImGui::BeginCombo("##ActiveScene", scenes[selected_scene].name.c_str())) {
+            for (size_t index = 0; index < scenes.size(); ++index) {
+                ImGui::PushID(static_cast<int>(index));
+                if (list_row(scenes[index].name.c_str(), index == selected_scene)) {
+                    select_scene(index);
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 344 * ui_scale);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Camera stopped");
+        ImGui::SameLine(0, 20 * ui_scale);
+        ImGui::BeginDisabled();
+        ImGui::Button("Start camera", ImVec2(160 * ui_scale, 32 * ui_scale));
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Camera engine integration is pending");
+        }
         if (!storage_error.empty()) {
             ImGui::TextWrapped("%s", storage_error.c_str());
-            if (!load_failed && ImGui::Button("Retry Save")) {
+            if (!load_failed && ImGui::Button("Retry save")) {
                 save_requested = true;
             }
         }
-        ImGui::Separator();
-        const float panel_width = std::min(220.0f, ImGui::GetContentRegionAvail().x * 0.25f);
-        ImGui::BeginChild("Scenes", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
-        ImGui::TextUnformatted("Scenes");
-        if (ImGui::Button("New Scene")) {
-            scenes.push_back(Scene{"Scene " + std::to_string(next_scene_number++)});
-            selected_scene = scenes.size() - 1;
-            save_requested = true;
-            std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
-        }
-        ImGui::Separator();
-        for (size_t index = 0; index < scenes.size(); ++index) {
-            ImGui::PushID(static_cast<int>(index));
-            const auto position = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable("##Scene", index == selected_scene)) {
-                selected_scene = index;
-                save_requested = true;
-                std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[index].name.c_str());
-            }
-            ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), scenes[index].name.c_str());
-            ImGui::PopID();
-        }
-        ImGui::Separator();
-        ImGui::SetNextItemWidth(-1.0f);
-        ImGui::InputText("##SceneName", rename_buffer, sizeof(rename_buffer));
-        ImGui::BeginDisabled(std::string(rename_buffer).find_first_not_of(" \t\r\n") == std::string::npos);
-        if (ImGui::Button("Rename")) {
-            scenes[selected_scene].name = rename_buffer;
-            save_requested = true;
-        }
-        ImGui::EndDisabled();
-        ImGui::BeginDisabled(scenes.size() == 1);
-        if (ImGui::Button("Delete Scene")) {
-            scenes.erase(scenes.begin() + selected_scene);
-            save_requested = true;
-            selected_scene = std::min(selected_scene, scenes.size() - 1);
-            std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[selected_scene].name.c_str());
-        }
-        ImGui::EndDisabled();
+        ImGui::Spacing();
+        const auto area = ImGui::GetContentRegionAvail();
+        const float gap = 12 * ui_scale;
+        const float properties_width = std::min(320 * ui_scale, area.x * 0.28f);
+        const float workspace_width = area.x - properties_width - gap;
+        ImGui::BeginChild("Workspace", ImVec2(workspace_width, 0));
+        const float bottom_height = std::clamp(area.y * 0.34f, 224 * ui_scale, 300 * ui_scale);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.065f, 0.07f, 0.075f, 1));
+        ImGui::BeginChild("Preview", ImVec2(0, std::max(140 * ui_scale, area.y - bottom_height - gap)),
+                          ImGuiChildFlags_Borders);
+        draw_preview(retained);
         ImGui::EndChild();
-        ImGui::SameLine();
-        auto& scene = scenes[selected_scene];
-        ImGui::BeginChild("Sources", ImVec2(panel_width, 0), ImGuiChildFlags_Borders);
-        ImGui::TextUnformatted("Sources");
-        constexpr const char* input_types[] = {
-            "Image", "Webcam", "Video file", "Screen capture", "Window capture",
-        };
-        ImGui::SetNextItemWidth(-1.0f);
-        ImGui::Combo("##InputType", &scene.selected_input, input_types, IM_ARRAYSIZE(input_types));
-        if (ImGui::Button("Add Source", ImVec2(-1.0f, 0.0f))) {
-            if (scene.selected_input == 0) {
-                open_image(window);
-                scene.source_message.clear();
-            } else {
-                scene.source_message = std::string(input_types[scene.selected_input]) + " input is not connected yet.";
-            }
-        }
-        ImGui::Separator();
-        ImGui::TextUnformatted("Virtual Camera");
-        ImGui::TextDisabled("Camera engine is not connected");
-        ImGui::BeginDisabled();
-        ImGui::Button("Start Virtual Camera", ImVec2(-1.0f, 0.0f));
-        ImGui::EndDisabled();
-        ImGui::Separator();
-        ImGui::TextDisabled("Top of list = front");
-        for (size_t index = 0; index < scene.sources.size(); ++index) {
-            const auto& source = scene.sources[index];
-            ImGui::PushID(source.id.c_str());
-            const auto position = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable("##Source", index == scene.selected_source)) {
-                scene.selected_source = index;
-                scene.source_error.clear();
-                save_requested = true;
-            }
-            ImGui::GetWindowDrawList()->AddText(position, ImGui::GetColorU32(ImGuiCol_Text),
-                                               source.image_name.c_str());
-            ImGui::PopID();
-        }
-        if (!scene.sources.empty()) {
-            auto& source = scene.sources[scene.selected_source];
-            ImGui::Separator();
-            ImGui::TextWrapped("%s", source.image_name.c_str());
-            if (ImGui::Checkbox("Visible", &source.image_visible)) {
-                save_requested = true;
-            }
-            if (!source.image_error.empty()) {
-                ImGui::TextWrapped("%s", source.image_error.c_str());
-            }
-            if (ImGui::Button("Replace Image")) {
-                open_image(window, true);
-            }
-            ImGui::BeginDisabled(scene.selected_source == 0);
-            if (ImGui::Button("Move Up")) {
-                std::swap(scene.sources[scene.selected_source], scene.sources[scene.selected_source - 1]);
-                --scene.selected_source;
-                save_requested = true;
-            }
-            ImGui::EndDisabled();
-            ImGui::BeginDisabled(scene.selected_source + 1 == scene.sources.size());
-            if (ImGui::Button("Move Down")) {
-                std::swap(scene.sources[scene.selected_source], scene.sources[scene.selected_source + 1]);
-                ++scene.selected_source;
-                save_requested = true;
-            }
-            ImGui::EndDisabled();
-            if (ImGui::Button("Remove")) {
-                scene.sources.erase(scene.sources.begin() + scene.selected_source);
-                scene.selected_source = scene.sources.empty() ? 0 :
-                    std::min(scene.selected_source, scene.sources.size() - 1);
-                scene.source_error.clear();
-                save_requested = true;
-            }
-        } else {
-            ImGui::TextDisabled("No image sources");
-        }
-        if (!scene.source_error.empty()) {
-            ImGui::TextWrapped("%s", scene.source_error.c_str());
-        }
-        if (!scene.source_message.empty()) {
-            ImGui::TextWrapped("%s", scene.source_message.c_str());
-        }
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0, 4 * ui_scale));
+        const float scenes_width = (workspace_width - gap) * 0.43f;
+        ImGui::BeginChild("Scenes", ImVec2(scenes_width, 0), ImGuiChildFlags_Borders);
+        draw_scenes();
         ImGui::EndChild();
-        ImGui::SameLine();
-        ImGui::BeginChild("Preview", ImVec2(0, 0));
-        ImGui::TextUnformatted("Selected source preview");
-        ImGui::Separator();
-        if (!scene.sources.empty()) {
-            auto& source = scene.sources[scene.selected_source];
-            if (!source.image && source.image_error.empty()) {
-                const bool visible = source.image_visible;
-                load_image(source, source.image_path);
-                source.image_visible = visible;
-            }
-            if (source.image && source.image_visible) {
-                ImGui::TextDisabled("Image - %u x %u", source.image_width, source.image_height);
-                const auto available = ImGui::GetContentRegionAvail();
-                const float ratio = static_cast<float>(source.image_width) / source.image_height;
-                const float width = std::max(1.0f, std::min(available.x, available.y * ratio));
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (available.x - width) * 0.5f);
-                ImGui::Image(source.image.Get(), ImVec2(width, width / ratio));
-            } else {
-                ImGui::TextDisabled(source.image_visible ? "Image unavailable" : "Image hidden");
-            }
-        } else {
-            ImGui::TextDisabled("Add an image source to preview it.");
-        }
+        ImGui::SameLine(0, gap);
+        ImGui::BeginChild("Sources", ImVec2(0, 0), ImGuiChildFlags_Borders);
+        draw_sources(window);
+        ImGui::EndChild();
+        ImGui::EndChild();
+        ImGui::SameLine(0, gap);
+        ImGui::BeginChild("Properties", ImVec2(0, 0), ImGuiChildFlags_Borders);
+        draw_properties(window, retained);
         ImGui::EndChild();
         ImGui::End();
         if (save_requested) {
@@ -543,6 +780,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 1;
     }
     switch (message) {
+    case WM_GETMINMAXINFO: {
+        auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
+        limits->ptMinTrackSize = {static_cast<LONG>(960 * ui_scale), static_cast<LONG>(680 * ui_scale)};
+        return 0;
+    }
     case WM_SIZE:
         if (wparam != SIZE_MINIMIZED) {
             resize_width = LOWORD(lparam);
@@ -574,9 +816,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     if (!RegisterClassW(&type)) {
         return 1;
     }
+    RECT work_area{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work_area, 0);
+    const int initial_width = std::min(1400L, work_area.right - work_area.left - 48);
+    const int initial_height = std::min(900L, work_area.bottom - work_area.top - 48);
     HWND window = CreateWindowExW(
-        0, window_class, L"Fenn Virtual Camera - Editor Prototype",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1000, 700,
+        0, window_class, L"Fenn Virtual Camera",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, initial_width, initial_height,
         nullptr, nullptr, instance, nullptr);
     if (!window) {
         UnregisterClassW(window_class, instance);
@@ -587,15 +833,60 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
         UnregisterClassW(window_class, instance);
         return 1;
     }
+    const BOOL dark_title = TRUE;
+    DwmSetWindowAttribute(window, 20, &dark_title, sizeof(dark_title));
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     ImGui::StyleColorsDark();
-    ImGui::GetStyle().WindowPadding = ImVec2(20, 20);
-    const float scale = ImGui_ImplWin32_GetDpiScaleForHwnd(window);
-    ImGui::GetStyle().ScaleAllSizes(scale);
-    ImGui::GetStyle().FontScaleDpi = scale;
+    auto& style = ImGui::GetStyle();
+    style.WindowPadding = ImVec2(20, 20);
+    style.FramePadding = ImVec2(10, 8);
+    style.ItemSpacing = ImVec2(8, 8);
+    style.ItemInnerSpacing = ImVec2(8, 4);
+    style.WindowRounding = 0;
+    style.ChildRounding = 10;
+    style.FrameRounding = 6;
+    style.PopupRounding = 8;
+    style.ScrollbarRounding = 6;
+    style.GrabRounding = 5;
+    style.ChildBorderSize = 1;
+    style.FrameBorderSize = 1;
+    style.ScrollbarSize = 12;
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(0.075f, 0.08f, 0.085f, 1);
+    style.Colors[ImGuiCol_ChildBg] = ImVec4(0.11f, 0.12f, 0.125f, 1);
+    style.Colors[ImGuiCol_PopupBg] = ImVec4(0.13f, 0.14f, 0.145f, 1);
+    style.Colors[ImGuiCol_Text] = ImVec4(0.92f, 0.93f, 0.92f, 1);
+    style.Colors[ImGuiCol_TextDisabled] = ImVec4(0.58f, 0.61f, 0.59f, 1);
+    style.Colors[ImGuiCol_Border] = ImVec4(0.23f, 0.25f, 0.24f, 0.7f);
+    style.Colors[ImGuiCol_FrameBg] = ImVec4(0.15f, 0.17f, 0.16f, 1);
+    style.Colors[ImGuiCol_FrameBgHovered] = ImVec4(0.19f, 0.22f, 0.20f, 1);
+    style.Colors[ImGuiCol_FrameBgActive] = ImVec4(0.22f, 0.26f, 0.23f, 1);
+    style.Colors[ImGuiCol_Button] = ImVec4(0.16f, 0.18f, 0.17f, 1);
+    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.24f, 0.28f, 0.25f, 1);
+    style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.29f, 0.35f, 0.30f, 1);
+    style.Colors[ImGuiCol_Header] = ImVec4(0.27f, 0.34f, 0.28f, 1);
+    style.Colors[ImGuiCol_HeaderHovered] = ImVec4(0.19f, 0.23f, 0.20f, 1);
+    style.Colors[ImGuiCol_HeaderActive] = ImVec4(0.30f, 0.38f, 0.31f, 1);
+    style.Colors[ImGuiCol_CheckMark] = ImVec4(0.67f, 0.78f, 0.63f, 1);
+    style.Colors[ImGuiCol_SliderGrab] = ImVec4(0.61f, 0.73f, 0.57f, 1);
+    style.Colors[ImGuiCol_SliderGrabActive] = ImVec4(0.72f, 0.83f, 0.68f, 1);
+    style.Colors[ImGuiCol_NavCursor] = ImVec4(0.67f, 0.78f, 0.63f, 1);
+    style.Colors[ImGuiCol_Separator] = style.Colors[ImGuiCol_Border];
+    wchar_t windows_directory[MAX_PATH]{};
+    if (GetWindowsDirectoryW(windows_directory, MAX_PATH)) {
+        const auto fonts = std::filesystem::path(windows_directory) / L"Fonts";
+        const auto regular = (fonts / L"segoeui.ttf").u8string();
+        const auto semibold = (fonts / L"seguisb.ttf").u8string();
+        ImGui::GetIO().FontDefault = ImGui::GetIO().Fonts->AddFontFromFileTTF(
+            std::string(regular.begin(), regular.end()).c_str(), 18);
+        heading_font = ImGui::GetIO().Fonts->AddFontFromFileTTF(
+            std::string(semibold.begin(), semibold.end()).c_str(), 20);
+    }
+    ui_scale = ImGui_ImplWin32_GetDpiScaleForHwnd(window);
+    style.ScaleAllSizes(ui_scale);
+    style.FontScaleDpi = ui_scale;
     bool platform_initialized = false;
     bool renderer_initialized = false;
     int exit_code = 0;

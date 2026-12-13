@@ -4,11 +4,11 @@ This prototype checks native process launch and JSON controls. Click **Ready** t
 
 The selected image is uploaded as an immutable RGBA8 D3D11 texture and displayed with the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog.
 
-Choose **Image** and click **Add Source** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor adds a new image source to the selected scene. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. Each scene holds an ordered list of image sources. Animation, EXIF orientation, and color-profile processing are future work.
+Use the Sources panel's **+** button, choose **Image**, and click **Add source** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor adds a new image source to the selected scene. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. Each scene holds an ordered list of image sources. Animation, EXIF orientation, and color-profile processing are future work.
 
-The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own sources and their visibility settings. At least one scene is kept. Select a scene, edit its name, and click **Rename** to apply the change.
+The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own sources and their visibility settings. At least one scene is kept. Use the Scenes panel's edit button to rename the selected scene. The add and delete buttons create and remove scenes.
 
-The **Sources** panel has an input selector for images, webcams, video files, screen capture, and window capture. **Add Source** opens the image picker; the other input types are visible but report that capture is not connected yet. Select an image in the list to preview it or change its visibility. **Replace Image** changes that source's file, **Move Up** and **Move Down** change its order, and **Remove** removes that source. The **Virtual Camera** section shows that the camera engine is not connected, and its start control is disabled until the Media Foundation engine is implemented.
+The **Sources** panel has an input selector for images, webcams, video files, screen capture, and window capture. **Add source** opens the image picker; the other input types are visible but report that capture is not connected yet. Select an image in the list to preview it or change its visibility. **Replace image** changes that source's file, the up and down buttons change its order, and the delete button removes that source. The **Virtual Camera** section shows that the camera engine is not connected, and its start control is disabled until the Media Foundation engine is implemented.
 
 ## Build
 
@@ -53,10 +53,20 @@ Scene names, ordered source lists, image paths, source visibility, and scene/sou
 
 Writes stage a temporary file beside the destination and replace the saved file atomically. If saving fails, the editor shows an error and offers **Retry Save**. An unreadable or unsupported scene file is preserved and autosave is paused. Back up and repair that file before reopening the editor.
 
-Saved images load when their source is selected. If a file is missing or unreadable, its source remains listed with an error. Choose **Image** and **Add Source** to select a replacement, or remove that source. Visibility and other scenes are preserved. Images are referenced in place and are not copied into the plugin data folder.
+Saved images load when their source is selected. If a file is missing or unreadable, its source remains listed with an error. use **+**, **Image**, and **Add source** to select a replacement, or remove that source. Visibility and other scenes are preserved. Images are referenced in place and are not copied into the plugin data folder.
 
 ## Multiple image sources
 
 The preview displays the selected source. Combining sources into a camera frame is pending integration with the camera engine. Source order is stored top-first for that future integration.
 
 The scene file now uses version 2. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 2. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
+
+## Editor layout
+
+The editor uses Windows Segoe UI with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected image's thumbnail, replacement action, and visibility control. Hover the toolbar icons for their action names.
+
+The camera start button remains disabled pending engine integration. Transform fields are disabled previews of the next editing feature. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
+
+The design review used [unslop by Damir Sokolovsky](https://heydamir.design/unslop), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Verified the redesigned interface at its default width and a narrower window width. The Properties visibility control and bottom-panel source selection updated saved scene data correctly. The add-source popup opened the native image picker, and cancellation preserved the scene.
