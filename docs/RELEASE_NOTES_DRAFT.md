@@ -11,6 +11,7 @@ draft, not an announcement that these features have shipped.
 - Modern dark interface with rounded controls, improved spacing, sage selection highlights, and bundled Inter fonts.
 - Scenes panel: create, select, rename, and delete scenes.
 - Multiple image sources per scene: add, select, replace, reorder, hide/show, and remove sources.
+- Text sources with editable multiline text, font size, and color/transparency; the same saved transforms, preview handles, visibility, and ordering as image sources.
 - Selected-source image preview and Properties sidebar.
 - Per-source position X/Y, width, height, and opacity controls with live preview updates.
 - Draggable position and size numbers: drag left to decrease, right to increase; double-click or Ctrl+click to enter an exact value.

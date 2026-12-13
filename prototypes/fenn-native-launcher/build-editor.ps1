@@ -19,7 +19,7 @@ try {
         "$imgui/imgui_tables.cpp", "$imgui/imgui_widgets.cpp",
         "$imgui/backends/imgui_impl_win32.cpp", "$imgui/backends/imgui_impl_dx11.cpp"
     )
-    & $Compiler -std=c++20 -O2 -static -municode -mwindows -Ibuild "-I$imgui" "-I$imgui/backends" @sources -o build/fenn-editor-check.exe -ld3d11 -ldxgi -ld3dcompiler -ldwmapi -lgdi32 -lcomdlg32 -lole32 -lwindowscodecs -luuid
+    & $Compiler -std=c++20 -O2 -static -municode -mwindows -Ibuild "-I$imgui" "-I$imgui/backends" @sources -o build/fenn-editor-check.exe -ld3d11 -ldxgi -ld3dcompiler -ldwmapi -lgdi32 -lcomdlg32 -lole32 -lwindowscodecs -ld2d1 -ldwrite -luuid
     Copy-Item "$imgui/LICENSE.txt" 'build/IMGUI-LICENSE.txt'
     New-Item -ItemType Directory -Force 'build/fonts' | Out-Null
     Copy-Item 'assets/fonts/*' 'build/fonts'

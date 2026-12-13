@@ -22,6 +22,7 @@
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
 #include "image_transform.hpp"
+#include "text_source.hpp"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -141,7 +142,13 @@ std::string new_source_id()
     return std::string(wide.begin(), wide.end());
 }
 
-struct ImageSource {
+std::string text_source_name(const std::string& content)
+{
+    const auto line = content.substr(0, content.find_first_of("\r\n"));
+    return line.empty() ? "Text (empty)" : "Text: " + line;
+}
+
+struct EditorSource {
     std::string id;
     ComPtr<ID3D11ShaderResourceView> image;
     UINT image_width = 0;
@@ -151,11 +158,15 @@ struct ImageSource {
     std::filesystem::path image_path;
     std::string image_error;
     std::optional<ImageTransform> transform;
+    bool is_text = false;
+    TextContent text;
+    bool text_dirty = false;
+    std::chrono::steady_clock::time_point text_render_due;
 };
 
 struct Scene {
     std::string name;
-    std::vector<ImageSource> sources;
+    std::vector<EditorSource> sources;
     size_t selected_source = 0;
     std::string source_message;
     std::string source_error;
@@ -189,6 +200,10 @@ struct Preview {
 
     void save_pending_changes()
     {
+        // Flush pending text edits before storing their final native dimensions.
+        for (auto& scene : scenes)
+            for (auto& source : scene.sources)
+                if (source.is_text && source.text_dirty) load_text(source);
         if (save_requested || transform_dirty) {
             save_requested = false;
             transform_dirty = false;
@@ -219,7 +234,8 @@ struct Preview {
             std::ifstream input(scenes_file);
             const auto document = nlohmann::json::parse(input);
             if ((document.at("version") != 1 && document.at("version") != 2 &&
-                 document.at("version") != 3 && document.at("version") != 4) || !document.at("scenes").is_array() ||
+                 document.at("version") != 3 && document.at("version") != 4 &&
+                 document.at("version") != 5) || !document.at("scenes").is_array() ||
                 document.at("scenes").empty()) {
                 throw std::runtime_error("Unsupported scene file.");
             }
@@ -248,22 +264,40 @@ struct Preview {
                     throw std::runtime_error("Invalid source list.");
                 }
                 for (const auto& entry : source_items) {
-                    ImageSource source;
+                    EditorSource source;
                     source.id = entry.at("id").get<std::string>();
                     if (source.id.empty() || source.id.size() > 64 || source.id.find('\0') != std::string::npos ||
                         !source_ids.insert(source.id).second) {
                         throw std::runtime_error("Invalid source identifier.");
                     }
                     source.image_visible = entry.at("visible").get<bool>();
-                    const auto path = entry.at("image_path").get<std::string>();
-                    source.image_path = std::filesystem::path(std::u8string(path.begin(), path.end()));
-                    if (path.empty() || !source.image_path.is_absolute() ||
-                        path.find('\0') != std::string::npos) {
-                        throw std::runtime_error("Invalid image path.");
+                    if (document.at("version") == 5) {
+                        const auto type = entry.at("type").get<std::string>();
+                        if (type != "image" && type != "text") throw std::runtime_error("Invalid source type.");
+                        source.is_text = type == "text";
                     }
-                    const auto name = source.image_path.filename().u8string();
-                    source.image_name.assign(name.begin(), name.end());
-                    if ((document.at("version") == 3 || document.at("version") == 4) && !entry.at("transform").is_null()) {
+                    if (source.is_text) {
+                        const auto& text = entry.at("text");
+                        source.text.content = text.at("content").get<std::string>();
+                        source.text.font_size = text.at("font_size").get<float>();
+                        const auto& color = text.at("color");
+                        if (!color.is_array() || color.size() != 4) throw std::runtime_error("Invalid text color.");
+                        source.text.color = color.get<std::array<float, 4>>();
+                        text_to_wide(source.text.content);
+                        if (!valid_text_style(source.text)) throw std::runtime_error("Invalid text style.");
+                        source.image_name = text_source_name(source.text.content);
+                    } else {
+                        const auto path = entry.at("image_path").get<std::string>();
+                        source.image_path = std::filesystem::path(std::u8string(path.begin(), path.end()));
+                        if (path.empty() || !source.image_path.is_absolute() ||
+                            path.find('\0') != std::string::npos) {
+                            throw std::runtime_error("Invalid image path.");
+                        }
+                        const auto name = source.image_path.filename().u8string();
+                        source.image_name.assign(name.begin(), name.end());
+                    }
+                    if ((document.at("version") == 3 || document.at("version") == 4 ||
+                         document.at("version") == 5) && !entry.at("transform").is_null()) {
                         const auto& saved = entry.at("transform");
                         ImageTransform transform;
                         int* fields[] = {&transform.x, &transform.y, &transform.width, &transform.height};
@@ -283,7 +317,8 @@ struct Preview {
                             *fields[index] = static_cast<int>(number);
                         }
                         transform.opacity = saved.at("opacity").get<float>();
-                        if (document.at("version") == 4) transform.rotation = saved.at("rotation").get<float>();
+                        if (document.at("version") == 4 || document.at("version") == 5)
+                            transform.rotation = saved.at("rotation").get<float>();
                         if (!valid_transform(transform)) {
                             throw std::runtime_error("Invalid source transform.");
                         }
@@ -329,11 +364,16 @@ struct Preview {
                         transform = {{"x", value.x}, {"y", value.y}, {"width", value.width},
                                      {"height", value.height}, {"opacity", value.opacity}, {"rotation", value.rotation}};
                     }
-                    sources.push_back({
+                    nlohmann::json entry = {
                         {"id", source.id}, {"visible", source.image_visible},
-                        {"image_path", std::string(path.begin(), path.end())},
+                        {"type", source.is_text ? "text" : "image"},
                         {"transform", transform},
-                    });
+                    };
+                    if (source.is_text) {
+                        entry["text"] = {{"content", source.text.content}, {"font_size", source.text.font_size},
+                                         {"color", source.text.color}};
+                    } else entry["image_path"] = std::string(path.begin(), path.end());
+                    sources.push_back(std::move(entry));
                 }
                 items.push_back({
                     {"name", scene.name}, {"sources", sources},
@@ -341,7 +381,7 @@ struct Preview {
                 });
             }
             const nlohmann::json document = {
-                {"version", 4}, {"selected_scene", selected_scene},
+                {"version", 5}, {"selected_scene", selected_scene},
                 {"next_scene_number", next_scene_number}, {"scenes", items},
             };
             const auto serialized = document.dump(2);
@@ -393,7 +433,7 @@ struct Preview {
         load_scenes();
     }
 
-    void upload_image(ImageSource& source, UINT width, UINT height, const void* pixels)
+    void upload_image(EditorSource& source, UINT width, UINT height, const void* pixels)
     {
         D3D11_TEXTURE2D_DESC texture{};
         texture.Width = width;
@@ -414,6 +454,66 @@ struct Preview {
         source.image_height = height;
     }
 
+    bool load_text(EditorSource& source)
+    {
+        try {
+            const auto pixels = render_text_pixels(source.text);
+            const UINT old_width = source.image_width, old_height = source.image_height;
+            upload_image(source, pixels.width, pixels.height, pixels.rgba.data());
+            if (!source.transform) {
+                ImageTransform initial;
+                initial.width = pixels.width;
+                initial.height = pixels.height;
+                initial.x = (preview_canvas_width - initial.width) / 2;
+                initial.y = (preview_canvas_height - initial.height) / 2;
+                source.transform = initial;
+                save_requested = true;
+            } else if (old_width && old_height && source.text_dirty) {
+                // Retain the user's scale while font size or content changes its natural extent.
+                source.transform->width = std::clamp(static_cast<int>(std::lround(
+                    source.transform->width * static_cast<double>(pixels.width) / old_width)), 1, transform_limit);
+                source.transform->height = std::clamp(static_cast<int>(std::lround(
+                    source.transform->height * static_cast<double>(pixels.height) / old_height)), 1, transform_limit);
+                request_transform_save();
+            }
+            source.text_dirty = false;
+            source.image_error.clear();
+            return true;
+        } catch (const std::exception& error) {
+            source.image.Reset();
+            source.text_dirty = false;
+            source.image_error = error.what();
+            return false;
+        }
+    }
+
+    void ensure_source_loaded(EditorSource& source)
+    {
+        if (source.is_text) {
+            if ((source.text_dirty && std::chrono::steady_clock::now() >= source.text_render_due) ||
+                (!source.image && source.image_error.empty() && !source.text_dirty)) load_text(source);
+        } else if (!source.image && source.image_error.empty()) {
+            const bool visible = source.image_visible;
+            load_image(source, source.image_path);
+            source.image_visible = visible;
+        }
+    }
+
+    void add_text()
+    {
+        EditorSource source;
+        source.id = new_source_id();
+        source.is_text = true;
+        source.image_name = text_source_name(source.text.content);
+        load_text(source);
+        auto& scene = scenes[selected_scene];
+        scene.sources.push_back(std::move(source));
+        scene.selected_source = scene.sources.size() - 1;
+        scene.source_error.clear();
+        scene.source_message.clear();
+        save_requested = true;
+    }
+
     void open_image(HWND window, bool replace = false)
     {
         auto& scene = scenes[selected_scene];
@@ -431,7 +531,7 @@ struct Preview {
             }
             return;
         }
-        ImageSource candidate;
+        EditorSource candidate;
         candidate.id = replace ? scene.sources[scene.selected_source].id : new_source_id();
         if (replace) {
             candidate.transform = scene.sources[scene.selected_source].transform;
@@ -450,7 +550,7 @@ struct Preview {
         }
     }
 
-    bool load_image(ImageSource& source, const std::filesystem::path& filename)
+    bool load_image(EditorSource& source, const std::filesystem::path& filename)
     {
         try {
             ComPtr<IWICImagingFactory> factory;
@@ -598,7 +698,7 @@ struct Preview {
         }
         ImGui::EndDisabled();
         if (ImGui::BeginPopup("Add source")) {
-            constexpr const char* types[] = {"Image", "Webcam", "Video file", "Screen capture", "Window capture"};
+            constexpr const char* types[] = {"Image", "Text", "Webcam", "Video file", "Screen capture", "Window capture"};
             ImGui::SetNextItemWidth(220 * ui_scale);
             ImGui::Combo("##type", &scene.selected_input, types, IM_ARRAYSIZE(types));
             if (ImGui::Button("Add source")) {
@@ -606,6 +706,8 @@ struct Preview {
                 if (scene.selected_input == 0) {
                     open_image(window);
                     scene.source_message.clear();
+                } else if (scene.selected_input == 1) {
+                    add_text();
                 } else {
                     scene.source_message = std::string(types[scene.selected_input]) + " input is not connected yet.";
                 }
@@ -657,27 +759,54 @@ struct Preview {
         }
 
         if (scene.sources.empty()) {
-            ImGui::TextWrapped("Select an image source to view its properties");
+            ImGui::TextWrapped("Select a source to view its properties");
             return;
         }
         auto& source = scene.sources[scene.selected_source];
-        if (!source.image && source.image_error.empty()) {
-            const bool visible = source.image_visible;
-            load_image(source, source.image_path);
-            source.image_visible = visible;
-        }
-        ImGui::TextWrapped("%s", source.image_name.c_str());
-        ImGui::Spacing();
-        if (source.image) {
-            retained.push_back(source.image);
-            const float width = ImGui::GetContentRegionAvail().x;
-            const float height = std::min(140 * ui_scale, width * source.image_height / source.image_width);
-            const float fitted_width = height * source.image_width / source.image_height;
-            ImGui::Image(source.image.Get(), ImVec2(fitted_width, height));
-        }
-        ImGui::Spacing();
-        if (ImGui::Button("Replace image", ImVec2(-1, 0))) {
-            open_image(window, true);
+        ensure_source_loaded(source);
+        ImGui::PushID(source.id.c_str());
+        if (source.is_text) {
+            ImGui::TextUnformatted("Text source");
+            ImGui::TextDisabled("Segoe UI");
+            char content[4097]{};
+            std::copy(source.text.content.begin(), source.text.content.end(), content);
+            bool edited = ImGui::InputTextMultiline("##text", content, sizeof(content), ImVec2(-1, 100 * ui_scale));
+            if (edited) source.text.content = content;
+            ImGui::TextUnformatted("Font size");
+            ImGui::SetNextItemWidth(-1);
+            const float old_size = source.text.font_size;
+            if (ImGui::DragFloat("##font_size", &source.text.font_size, 0.5f, 8, 256, "%.1f px", ImGuiSliderFlags_AlwaysClamp)) {
+                if (!std::isfinite(source.text.font_size)) source.text.font_size = old_size;
+                source.text.font_size = std::clamp(source.text.font_size, 8.0f, 256.0f);
+                edited = true;
+            }
+            ImGui::TextUnformatted("Text color");
+            ImGui::SetNextItemWidth(-1);
+            const auto old_color = source.text.color;
+            if (ImGui::ColorEdit4("##color", source.text.color.data(), ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar)) {
+                if (!valid_text_style(source.text)) source.text.color = old_color;
+                edited = true;
+            }
+            if (edited) {
+                source.image_name = text_source_name(source.text.content);
+                source.text_dirty = true;
+                source.text_render_due = std::chrono::steady_clock::now() + std::chrono::milliseconds(120);
+                request_transform_save();
+            }
+        } else {
+            ImGui::TextWrapped("%s", source.image_name.c_str());
+            ImGui::Spacing();
+            if (source.image) {
+                retained.push_back(source.image);
+                const float width = ImGui::GetContentRegionAvail().x;
+                const float height = std::min(140 * ui_scale, width * source.image_height / source.image_width);
+                const float fitted_width = height * source.image_width / source.image_height;
+                ImGui::Image(source.image.Get(), ImVec2(fitted_width, height));
+            }
+            ImGui::Spacing();
+            if (ImGui::Button("Replace image", ImVec2(-1, 0))) {
+                open_image(window, true);
+            }
         }
         if (ImGui::Checkbox("Visible in scene", &source.image_visible)) {
             save_requested = true;
@@ -734,7 +863,13 @@ struct Preview {
         ImGui::Spacing();
         ImGui::BeginDisabled(!source.image);
         if (ImGui::Button("Reset transform", ImVec2(-1, 0))) {
-            transform = fit_image_to_canvas(source.image_width, source.image_height);
+            if (source.is_text) {
+                transform = ImageTransform{};
+                transform.width = source.image_width;
+                transform.height = source.image_height;
+                transform.x = (preview_canvas_width - transform.width) / 2;
+                transform.y = (preview_canvas_height - transform.height) / 2;
+            } else transform = fit_image_to_canvas(source.image_width, source.image_height);
             changed = true;
         }
         ImGui::EndDisabled();
@@ -746,7 +881,9 @@ struct Preview {
         if (!source.image_error.empty()) {
             ImGui::Spacing();
             ImGui::TextWrapped("%s", source.image_error.c_str());
+            if (source.is_text && ImGui::Button("Retry text rendering")) load_text(source);
         }
+        ImGui::PopID();
     }
 
     void draw_preview(std::vector<ComPtr<ID3D11ShaderResourceView>>& retained)
@@ -754,15 +891,11 @@ struct Preview {
         ImGui::TextDisabled("Selected source preview");
         auto& scene = scenes[selected_scene];
         if (scene.sources.empty()) {
-            ImGui::TextUnformatted("Add an image source to begin");
+            ImGui::TextUnformatted("Add a source to begin");
             return;
         }
         auto& source = scene.sources[scene.selected_source];
-        if (!source.image && source.image_error.empty()) {
-            const bool visible = source.image_visible;
-            load_image(source, source.image_path);
-            source.image_visible = visible;
-        }
+        ensure_source_loaded(source);
         const float footer = 28 * ui_scale;
         const auto available = ImGui::GetContentRegionAvail();
         const float height = std::max(1.0f, available.y - footer);
@@ -856,7 +989,7 @@ struct Preview {
             }
             draw->PopClipRect();
         } else {
-            ImGui::TextDisabled(source.image_visible ? "Image unavailable" : "Source hidden");
+            ImGui::TextDisabled(source.image_visible ? "Source unavailable" : "Source hidden");
         }
         draw->AddRect(origin, end, ImGui::GetColorU32(ImGuiCol_Border));
         ImGui::SetCursorScreenPos(ImVec2(position.x, position.y + height + 8 * ui_scale));

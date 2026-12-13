@@ -59,11 +59,11 @@ Saved images load when their source is selected. If a file is missing or unreada
 
 The preview displays the selected source. Combining sources into a camera frame is pending integration with the camera engine. Source order is stored top-first for that future integration.
 
-The scene file now uses version 4. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 4. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
+The scene file now uses version 5. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 5. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
 
 ## Editor layout
 
-The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected image's thumbnail, replacement action, and visibility control. Hover the toolbar icons for their action names.
+The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected source's controls: a thumbnail and replacement action for images, or content, font size, and color for text, plus visibility and transforms for either type. Hover the toolbar icons for their action names.
 
 The camera start button remains disabled pending engine integration. Position, size, rotation, and opacity edit the selected image on an editor-only 1920 x 1080 canvas. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
 
@@ -89,8 +89,20 @@ Verified rotation on Windows: scrubbing to 45 degrees rotated the preview and ha
 
 New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit, zero rotation, and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
 
-Version 4 stores an optional transform per source, including rotation. Version 1, 2, and 3 files remain readable, with zero rotation for older transforms. Invalid angles pause autosave to preserve the original file. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.
+Version 5 stores a source type, optional transform, and image or text settings per source. Version 1, 2, 3, and 4 files remain readable; pre-rotation versions default to zero rotation. Invalid angles pause autosave to preserve the original file. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.
 
 Run the geometry regression test from this directory with `g++ -std=c++20 transform_test.cpp -o build/transform-test.exe`, then run `build/transform-test.exe`.
 
 Verified on Windows with a 480 x 240 PNG: changing X to 200, size to 960 x 480, and opacity to 50% updated the preview and saved JSON. Reopening restored those values, and Reset transform restored the fitted 1920 x 960 image at (0, 60) with full opacity. Geometry tests passed. An isolated D3D11 WARP integration check also passed legacy migration, independent source transforms, pending-save flush, replacement preservation, alpha/clipping draw commands, and preservation of invalid saved data.
+
+## Text sources
+
+Choose **Text** in the Sources + menu. The Properties sidebar provides multiline text, a draggable font size (8–256 pixels), and a color picker with alpha. Text uses the Windows Segoe UI font with DirectWrite and Direct2D, rendered into a transparent RGBA texture. No third-party library or online service is added. The prototype build links the Windows dwrite and d2d1 libraries.
+
+Text supports the existing source ordering, visibility, scene selection, position, size, rotation, opacity, and preview movement/resize handles. The preview still displays one selected source. Text edits retain the source's position, rotation, opacity, and scaling; content and font-size changes update its natural width/height. Reset transform restores the text's native size, centers it, resets rotation, and restores full opacity. Text color alpha multiplies with source opacity.
+
+Edits render after a short debounce; pending text edits render and save on close or source/scene changes. Version 5 stores the text and style without an image path or raw pixels. Earlier scene versions migrate as image sources. Invalid saved text settings preserve the original scene file and pause autosave.
+
+Text is limited to 4096 UTF-8 bytes. Lines wrap at 1912 pixels; rendered textures must fit 4096 pixels per side and eight megapixels. Reduce the size or line count if an inline rendering error appears. Empty text remains an editable, transparent source. Font selection, rich text, and alignment controls are future work.
+
+After building, run `./test-sources.ps1` (or pass `-Compiler <path-to-g++>`) for geometry, native text rasterization, mixed-source storage, earlier-schema migration, and invalid-data preservation checks. Tests create a unique temporary scene directory, leaving user scene data untouched.Verified on Windows with an isolated mixed-source scene: added Text through the Sources menu, changed its content to Fenn Camera, scrubbed font size from 64 to 96, changed color, moved/resized the text in the preview, set rotation to 20 degrees and opacity to 50%, and hid the source. Reopening restored all settings and the hidden state. Showing the source restored the transformed preview; Reset transform returned to centered native dimensions, zero rotation, and full source opacity. The geometry, text pixel/color/alpha, multiline, input validation, source storage, legacy migration, and close-time edit checks passed.
