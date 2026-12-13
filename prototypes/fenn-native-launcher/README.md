@@ -59,16 +59,28 @@ Saved images load when their source is selected. If a file is missing or unreada
 
 The preview displays the selected source. Combining sources into a camera frame is pending integration with the camera engine. Source order is stored top-first for that future integration.
 
-The scene file now uses version 2. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 2. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
+The scene file now uses version 3. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 3. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
 
 ## Editor layout
 
 The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected image's thumbnail, replacement action, and visibility control. Hover the toolbar icons for their action names.
 
-The camera start button remains disabled pending engine integration. Transform fields are disabled previews of the next editing feature. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
+The camera start button remains disabled pending engine integration. Position, size, and opacity edit the selected image on an editor-only 1920 x 1080 canvas. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
 
 The design review used [unslop by Damir Sokolovsky](https://heydamir.design/unslop), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Verified the redesigned interface at its default width and a narrower window width. The Properties visibility control and bottom-panel source selection updated saved scene data correctly. The add-source popup opened the native image picker, and cancellation preserved the scene.
 
 The bundled Inter fonts are unchanged files from [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1), distributed under the SIL Open Font License in `assets/fonts/LICENSE.txt`. The build script copies them to `build/fonts`; ship that folder beside the editor executable. List rows use fixed 40-point heights with 14-point text insets, 8-point gaps, and rounded selection states. Toolbar buttons use 36-point squares and a 10-point corner radius.
+
+## Image transforms
+
+Position X/Y uses pixels from the top-left of the 1920 x 1080 preview canvas. Size W/H is independent per axis, with positive dimensions up to 16384 pixels. Position supports negative coordinates and values up to 16384 pixels in either direction. Images are clipped to the canvas. Opacity combines with the image's existing alpha channel.
+
+New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
+
+Version 3 stores an optional transform per source. Version 1 and 2 files remain readable. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.
+
+Run the geometry regression test from this directory with `g++ -std=c++20 transform_test.cpp -o build/transform-test.exe`, then run `build/transform-test.exe`.
+
+Verified on Windows with a 480 x 240 PNG: changing X to 200, size to 960 x 480, and opacity to 50% updated the preview and saved JSON. Reopening restored those values, and Reset transform restored the fitted 1920 x 960 image at (0, 60) with full opacity. Geometry tests passed. An isolated D3D11 WARP integration check also passed legacy migration, independent source transforms, pending-save flush, replacement preservation, alpha/clipping draw commands, and preservation of invalid saved data.

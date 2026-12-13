@@ -6,6 +6,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -14,10 +15,12 @@
 #include <stdexcept>
 #include <string>
 #include <set>
+#include <optional>
 #include <vector>
 #include "imgui.h"
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
+#include "image_transform.hpp"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -146,6 +149,7 @@ struct ImageSource {
     std::string image_name;
     std::filesystem::path image_path;
     std::string image_error;
+    std::optional<ImageTransform> transform;
 };
 
 struct Scene {
@@ -170,6 +174,23 @@ struct Preview {
     bool save_requested = false;
     bool load_failed = false;
     std::string storage_error;
+    bool transform_dirty = false;
+    std::chrono::steady_clock::time_point transform_save_due;
+
+    void request_transform_save()
+    {
+        transform_dirty = true;
+        transform_save_due = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+    }
+
+    void save_pending_changes()
+    {
+        if (save_requested || transform_dirty) {
+            save_requested = false;
+            transform_dirty = false;
+            save_scenes();
+        }
+    }
 
     void load_scenes()
     {
@@ -193,7 +214,8 @@ struct Preview {
             }
             std::ifstream input(scenes_file);
             const auto document = nlohmann::json::parse(input);
-            if ((document.at("version") != 1 && document.at("version") != 2) || !document.at("scenes").is_array() ||
+            if ((document.at("version") != 1 && document.at("version") != 2 &&
+                 document.at("version") != 3) || !document.at("scenes").is_array() ||
                 document.at("scenes").empty()) {
                 throw std::runtime_error("Unsupported scene file.");
             }
@@ -237,6 +259,31 @@ struct Preview {
                     }
                     const auto name = source.image_path.filename().u8string();
                     source.image_name.assign(name.begin(), name.end());
+                    if (document.at("version") == 3 && !entry.at("transform").is_null()) {
+                        const auto& saved = entry.at("transform");
+                        ImageTransform transform;
+                        int* fields[] = {&transform.x, &transform.y, &transform.width, &transform.height};
+                        const char* keys[] = {"x", "y", "width", "height"};
+                        for (int index = 0; index < 4; ++index) {
+                            const auto& field = saved.at(keys[index]);
+                            if (!field.is_number_integer()) {
+                                throw std::runtime_error("Invalid transform coordinate.");
+                            }
+                            if (field.is_number_unsigned() && field.get<std::uint64_t>() > transform_limit) {
+                                throw std::runtime_error("Transform coordinate is out of range.");
+                            }
+                            const auto number = field.get<std::int64_t>();
+                            if (number < -transform_limit || number > transform_limit) {
+                                throw std::runtime_error("Transform coordinate is out of range.");
+                            }
+                            *fields[index] = static_cast<int>(number);
+                        }
+                        transform.opacity = saved.at("opacity").get<float>();
+                        if (!valid_transform(transform)) {
+                            throw std::runtime_error("Invalid source transform.");
+                        }
+                        source.transform = transform;
+                    }
                     scene.sources.push_back(std::move(source));
                 }
                 if (scene.sources.empty() ? scene.selected_source != 0 :
@@ -271,9 +318,16 @@ struct Preview {
                 nlohmann::json sources = nlohmann::json::array();
                 for (const auto& source : scene.sources) {
                     const auto path = source.image_path.u8string();
+                    nlohmann::json transform = nullptr;
+                    if (source.transform) {
+                        const auto& value = *source.transform;
+                        transform = {{"x", value.x}, {"y", value.y}, {"width", value.width},
+                                     {"height", value.height}, {"opacity", value.opacity}};
+                    }
                     sources.push_back({
                         {"id", source.id}, {"visible", source.image_visible},
                         {"image_path", std::string(path.begin(), path.end())},
+                        {"transform", transform},
                     });
                 }
                 items.push_back({
@@ -282,7 +336,7 @@ struct Preview {
                 });
             }
             const nlohmann::json document = {
-                {"version", 2}, {"selected_scene", selected_scene},
+                {"version", 3}, {"selected_scene", selected_scene},
                 {"next_scene_number", next_scene_number}, {"scenes", items},
             };
             const auto serialized = document.dump(2);
@@ -374,6 +428,9 @@ struct Preview {
         }
         ImageSource candidate;
         candidate.id = replace ? scene.sources[scene.selected_source].id : new_source_id();
+        if (replace) {
+            candidate.transform = scene.sources[scene.selected_source].transform;
+        }
         if (load_image(candidate, filename)) {
             if (replace) {
                 scene.sources[scene.selected_source] = std::move(candidate);
@@ -430,6 +487,10 @@ struct Preview {
             upload_image(source, width, height, pixels.data());
             source.image_name = std::move(name);
             source.image_path = filename;
+            if (!source.transform) {
+                source.transform = fit_image_to_canvas(width, height);
+                save_requested = true;
+            }
             source.image_visible = true;
             source.image_error.clear();
             return true;
@@ -622,28 +683,48 @@ struct Preview {
         ImGui::PushFont(heading_font);
         ImGui::TextUnformatted("Transform");
         ImGui::PopFont();
-        ImGui::TextDisabled("Editing coming next");
+        ImGui::TextDisabled("1920 x 1080 canvas pixels");
         ImGui::Spacing();
-        ImGui::BeginDisabled();
-        int position[] = {0, 0};
-        int dimensions[] = {static_cast<int>(source.image_width), static_cast<int>(source.image_height)};
-        float rotation = 0;
-        int opacity = 100;
-        ImGui::TextUnformatted("Position");
+        ImGui::BeginDisabled(!source.transform.has_value());
+        auto transform = source.transform.value_or(ImageTransform{});
+        int position[] = {transform.x, transform.y};
+        int dimensions[] = {transform.width, transform.height};
+        float opacity = transform.opacity * 100;
+        bool changed = false;
+        ImGui::TextUnformatted("Position (X, Y)");
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputInt2("##position", position);
-        ImGui::TextUnformatted("Size");
+        if (ImGui::InputInt2("##position", position)) {
+            transform.x = std::clamp(position[0], -transform_limit, transform_limit);
+            transform.y = std::clamp(position[1], -transform_limit, transform_limit);
+            changed = true;
+        }
+        ImGui::TextUnformatted("Size (W, H)");
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputInt2("##dimensions", dimensions);
-        ImGui::TextUnformatted("Rotation");
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputFloat("##rotation", &rotation, 0, 0, "%.0f deg");
+        if (ImGui::InputInt2("##dimensions", dimensions)) {
+            transform.width = std::clamp(dimensions[0], 1, transform_limit);
+            transform.height = std::clamp(dimensions[1], 1, transform_limit);
+            changed = true;
+        }
         ImGui::TextUnformatted("Opacity");
         ImGui::SetNextItemWidth(-1);
-        ImGui::SliderInt("##opacity", &opacity, 0, 100, "%d%%");
+        if (ImGui::SliderFloat("##opacity", &opacity, 0, 100, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
+            if (std::isfinite(opacity)) {
+                transform.opacity = std::clamp(opacity, 0.0f, 100.0f) / 100;
+            }
+            changed = true;
+        }
         ImGui::Spacing();
-        ImGui::Button("Reset transform", ImVec2(-1, 0));
+        ImGui::BeginDisabled(!source.image);
+        if (ImGui::Button("Reset transform", ImVec2(-1, 0))) {
+            transform = fit_image_to_canvas(source.image_width, source.image_height);
+            changed = true;
+        }
         ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        if (changed) {
+            source.transform = transform;
+            request_transform_save();
+        }
         if (!source.image_error.empty()) {
             ImGui::Spacing();
             ImGui::TextWrapped("%s", source.image_error.c_str());
@@ -668,20 +749,32 @@ struct Preview {
         const auto available = ImGui::GetContentRegionAvail();
         const float height = std::max(1.0f, available.y - footer);
         const auto position = ImGui::GetCursorScreenPos();
-        if (source.image && source.image_visible) {
+        const float canvas_width = std::max(1.0f, std::min(
+            available.x, height * preview_canvas_width / preview_canvas_height));
+        const float scale = canvas_width / preview_canvas_width;
+        const float canvas_height = preview_canvas_height * scale;
+        const ImVec2 origin(position.x + (available.x - canvas_width) * 0.5f,
+                            position.y + (height - canvas_height) * 0.5f);
+        const ImVec2 end(origin.x + canvas_width, origin.y + canvas_height);
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(origin, end, IM_COL32(24, 27, 29, 255));
+        if (source.image && source.image_visible && source.transform) {
             retained.push_back(source.image);
-            const float ratio = static_cast<float>(source.image_width) / source.image_height;
-            const float width = std::max(1.0f, std::min(available.x, height * ratio));
-            ImGui::SetCursorScreenPos(ImVec2(position.x + (available.x - width) * 0.5f,
-                position.y + (height - width / ratio) * 0.5f));
-            ImGui::Image(source.image.Get(), ImVec2(width, width / ratio));
+            const auto& transform = *source.transform;
+            const ImVec2 low(origin.x + transform.x * scale, origin.y + transform.y * scale);
+            const ImVec2 high(low.x + transform.width * scale, low.y + transform.height * scale);
+            draw->PushClipRect(origin, end, true);
+            draw->AddImage(source.image.Get(), low, high, ImVec2(0, 0), ImVec2(1, 1),
+                           ImGui::GetColorU32(ImVec4(1, 1, 1, transform.opacity)));
+            draw->AddRect(low, high, ImGui::GetColorU32(ImGuiCol_NavCursor));
+            draw->PopClipRect();
         } else {
             ImGui::TextDisabled(source.image_visible ? "Image unavailable" : "Source hidden");
         }
+        draw->AddRect(origin, end, ImGui::GetColorU32(ImGuiCol_Border));
         ImGui::SetCursorScreenPos(ImVec2(position.x, position.y + height + 8 * ui_scale));
-        ImGui::TextDisabled("%u x %u", source.image_width, source.image_height);
-        ImGui::SameLine();
-        ImGui::TextDisabled("  |  Fit");
+        ImGui::TextDisabled("1920 x 1080  |  Fit");
+
     }
 
 
@@ -762,9 +855,8 @@ struct Preview {
         draw_properties(window, retained);
         ImGui::EndChild();
         ImGui::End();
-        if (save_requested) {
-            save_requested = false;
-            save_scenes();
+        if (save_requested || (transform_dirty && std::chrono::steady_clock::now() >= transform_save_due)) {
+            save_pending_changes();
         }
         ImGui::Render();
         auto* view = target.Get();
@@ -937,6 +1029,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             }
             preview.render(window);
         }
+        preview.save_pending_changes();
     } catch (const std::exception& error) {
         MessageBoxA(window, error.what(), "Fenn editor error", MB_OK | MB_ICONERROR);
         exit_code = 1;
