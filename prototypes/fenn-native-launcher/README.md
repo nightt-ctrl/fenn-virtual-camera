@@ -28,7 +28,7 @@ For the editor, use `./build-editor.ps1 -Compiler path/to/g++.exe` with MinGW-w6
 ## Run in Fenn
 
 1. Enable Plugin dev mode in Fenn settings.
-2. Create a plugin folder named `fenn-native-launcher-check` under `%APPDATA%\Fenn\plugins`. Copy `plugin.toml` into its root and both built executables plus `IMGUI-LICENSE.txt` into its `bin` directory.
+2. Create a plugin folder named `fenn-native-launcher-check` under `%APPDATA%\Fenn\plugins`. Copy `plugin.toml` into its root and both built executables plus `IMGUI-LICENSE.txt` into its `bin` directory. Copy `build/fonts` to `bin/fonts` as well.
 3. Add the **Native Launcher Check** tile if needed, open the notch, and click **Ready**. The tile should change to **Connected**. Click the tile to open the editor; the plugin logs `Native launcher received a tile click; opening the editor.`.
 4. Remove the prototype folder when finished. The smoke test works independently of a Fenn installation.
 
@@ -53,7 +53,7 @@ Scene names, ordered source lists, image paths, source visibility, and scene/sou
 
 Writes stage a temporary file beside the destination and replace the saved file atomically. If saving fails, the editor shows an error and offers **Retry Save**. An unreadable or unsupported scene file is preserved and autosave is paused. Back up and repair that file before reopening the editor.
 
-Saved images load when their source is selected. If a file is missing or unreadable, its source remains listed with an error. use **+**, **Image**, and **Add source** to select a replacement, or remove that source. Visibility and other scenes are preserved. Images are referenced in place and are not copied into the plugin data folder.
+Saved images load when their source is selected. If a file is missing or unreadable, its source remains listed with an error. use **Replace image** to select a replacement, or remove that source. Visibility and other scenes are preserved. Images are referenced in place and are not copied into the plugin data folder.
 
 ## Multiple image sources
 
@@ -63,10 +63,12 @@ The scene file now uses version 2. Existing version 1 single-image scenes load a
 
 ## Editor layout
 
-The editor uses Windows Segoe UI with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected image's thumbnail, replacement action, and visibility control. Hover the toolbar icons for their action names.
+The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected image's thumbnail, replacement action, and visibility control. Hover the toolbar icons for their action names.
 
 The camera start button remains disabled pending engine integration. Transform fields are disabled previews of the next editing feature. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
 
 The design review used [unslop by Damir Sokolovsky](https://heydamir.design/unslop), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Verified the redesigned interface at its default width and a narrower window width. The Properties visibility control and bottom-panel source selection updated saved scene data correctly. The add-source popup opened the native image picker, and cancellation preserved the scene.
+
+The bundled Inter fonts are unchanged files from [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1), distributed under the SIL Open Font License in `assets/fonts/LICENSE.txt`. The build script copies them to `build/fonts`; ship that folder beside the editor executable. List rows use fixed 40-point heights with 14-point text insets, 8-point gaps, and rounded selection states. Toolbar buttons use 36-point squares and a 10-point corner radius.

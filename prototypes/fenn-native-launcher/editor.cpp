@@ -34,7 +34,7 @@ enum class Tool { Add, Edit, Remove, Up, Down, Eye };
 bool tool_button(const char* id, Tool tool, const char* tooltip)
 {
     ImGui::PushID(id);
-    const bool clicked = ImGui::Button("##tool", ImVec2(32 * ui_scale, 32 * ui_scale));
+    const bool clicked = ImGui::Button("##tool", ImVec2(36 * ui_scale, 36 * ui_scale));
     const auto low = ImGui::GetItemRectMin();
     const auto high = ImGui::GetItemRectMax();
     const ImVec2 center((low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f);
@@ -96,23 +96,26 @@ bool tool_button(const char* id, Tool tool, const char* tooltip)
 
 bool list_row(const char* label, bool selected, float width = 0)
 {
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
-    const bool clicked = ImGui::Selectable("##row", selected, 0, ImVec2(width, 36 * ui_scale));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(
+        selected ? ImGuiCol_Header : ImGuiCol_ChildBg));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10 * ui_scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
+    const float row_width = width > 0 ? width : ImGui::GetContentRegionAvail().x;
+    const bool clicked = ImGui::Button("##row", ImVec2(row_width, 40 * ui_scale));
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(3);
     const auto low = ImGui::GetItemRectMin();
     const auto high = ImGui::GetItemRectMax();
     auto* draw = ImGui::GetWindowDrawList();
-    const auto background = selected ? ImGuiCol_Header :
-        (ImGui::IsItemHovered() ? ImGuiCol_HeaderHovered : ImGuiCol_ChildBg);
-    draw->AddRectFilled(low, high, ImGui::GetColorU32(background), 6 * ui_scale);
-    draw->PushClipRect(low, high, true);
-    draw->AddText(ImVec2(low.x + 12 * ui_scale, low.y + (36 * ui_scale - ImGui::GetFontSize()) * 0.5f),
+    const float inset = 14 * ui_scale;
+    draw->PushClipRect(ImVec2(low.x + inset, low.y), ImVec2(high.x - inset, high.y), true);
+    draw->AddText(ImVec2(low.x + inset, low.y + (40 * ui_scale - ImGui::GetFontSize()) * 0.5f),
                   ImGui::GetColorU32(ImGuiCol_Text), label);
     draw->PopClipRect();
-    if (ImGui::IsItemFocused()) {
-        draw->AddRect(low, high, ImGui::GetColorU32(ImGuiCol_NavCursor), 6 * ui_scale);
+    if (ImGui::IsItemHovered() && ImGui::CalcTextSize(label).x > row_width - 2 * inset) {
+        ImGui::SetTooltip("%s", label);
     }
     return clicked;
 }
@@ -446,9 +449,10 @@ struct Preview {
     void draw_scenes()
     {
         ImGui::PushFont(heading_font);
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Scenes");
         ImGui::PopFont();
-        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 112 * ui_scale);
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 124 * ui_scale);
         if (tool_button("New scene", Tool::Add, "New scene")) {
             scenes.push_back(Scene{"Scene " + std::to_string(next_scene_number++)});
             select_scene(scenes.size() - 1);
@@ -494,9 +498,10 @@ struct Preview {
     {
         auto& scene = scenes[selected_scene];
         ImGui::PushFont(heading_font);
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Sources");
         ImGui::PopFont();
-        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 152 * ui_scale);
+        ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 168 * ui_scale);
         if (tool_button("Add source", Tool::Add, "Add source")) {
             ImGui::OpenPopup("Add source");
         }
@@ -549,13 +554,14 @@ struct Preview {
         for (size_t index = 0; index < scene.sources.size(); ++index) {
             auto& source = scene.sources[index];
             ImGui::PushID(source.id.c_str());
-            const float width = std::max(40 * ui_scale, ImGui::GetContentRegionAvail().x - 40 * ui_scale);
+            const float width = std::max(40 * ui_scale, ImGui::GetContentRegionAvail().x - 44 * ui_scale);
             if (list_row(source.image_name.c_str(), index == scene.selected_source, width)) {
                 scene.selected_source = index;
                 scene.source_error.clear();
                 save_requested = true;
             }
             ImGui::SameLine();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2 * ui_scale);
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(
                 source.image_visible ? ImGuiCol_Text : ImGuiCol_TextDisabled));
             if (tool_button("Visibility", Tool::Eye, source.image_visible ? "Hide source" : "Show source")) {
@@ -717,7 +723,7 @@ struct Preview {
         ImGui::TextDisabled("Camera stopped");
         ImGui::SameLine(0, 20 * ui_scale);
         ImGui::BeginDisabled();
-        ImGui::Button("Start camera", ImVec2(160 * ui_scale, 32 * ui_scale));
+        ImGui::Button("Start camera", ImVec2(160 * ui_scale, 36 * ui_scale));
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             ImGui::SetTooltip("Camera engine integration is pending");
@@ -842,15 +848,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     ImGui::StyleColorsDark();
     auto& style = ImGui::GetStyle();
     style.WindowPadding = ImVec2(20, 20);
-    style.FramePadding = ImVec2(10, 8);
+    style.FramePadding = ImVec2(12, 8);
     style.ItemSpacing = ImVec2(8, 8);
     style.ItemInnerSpacing = ImVec2(8, 4);
     style.WindowRounding = 0;
-    style.ChildRounding = 10;
-    style.FrameRounding = 6;
-    style.PopupRounding = 8;
+    style.ChildRounding = 14;
+    style.FrameRounding = 10;
+    style.PopupRounding = 12;
     style.ScrollbarRounding = 6;
-    style.GrabRounding = 5;
+    style.GrabRounding = 8;
     style.ChildBorderSize = 1;
     style.FrameBorderSize = 1;
     style.ScrollbarSize = 12;
@@ -874,15 +880,28 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     style.Colors[ImGuiCol_SliderGrabActive] = ImVec4(0.72f, 0.83f, 0.68f, 1);
     style.Colors[ImGuiCol_NavCursor] = ImVec4(0.67f, 0.78f, 0.63f, 1);
     style.Colors[ImGuiCol_Separator] = style.Colors[ImGuiCol_Border];
-    wchar_t windows_directory[MAX_PATH]{};
-    if (GetWindowsDirectoryW(windows_directory, MAX_PATH)) {
-        const auto fonts = std::filesystem::path(windows_directory) / L"Fonts";
-        const auto regular = (fonts / L"segoeui.ttf").u8string();
-        const auto semibold = (fonts / L"seguisb.ttf").u8string();
-        ImGui::GetIO().FontDefault = ImGui::GetIO().Fonts->AddFontFromFileTTF(
-            std::string(regular.begin(), regular.end()).c_str(), 18);
-        heading_font = ImGui::GetIO().Fonts->AddFontFromFileTTF(
-            std::string(semibold.begin(), semibold.end()).c_str(), 20);
+    wchar_t executable[32768]{};
+    const auto executable_length = GetModuleFileNameW(nullptr, executable, 32768);
+    if (executable_length && executable_length < 32768) {
+        const auto fonts = std::filesystem::path(executable).parent_path() / L"fonts";
+        const auto regular_path = fonts / L"Inter-Regular.ttf";
+        const auto semibold_path = fonts / L"Inter-SemiBold.ttf";
+        if (std::filesystem::is_regular_file(regular_path) && std::filesystem::is_regular_file(semibold_path)) {
+            const auto regular = regular_path.u8string();
+            const auto semibold = semibold_path.u8string();
+            ImGui::GetIO().FontDefault = ImGui::GetIO().Fonts->AddFontFromFileTTF(
+                std::string(regular.begin(), regular.end()).c_str(), 18);
+            heading_font = ImGui::GetIO().Fonts->AddFontFromFileTTF(
+                std::string(semibold.begin(), semibold.end()).c_str(), 20);
+        } else {
+            MessageBoxW(window, L"The Inter fonts are missing. Copy the fonts folder beside the editor.",
+                        L"Fenn Virtual Camera", MB_OK | MB_ICONERROR);
+            ImGui::DestroyContext();
+            DestroyWindow(window);
+            UnregisterClassW(window_class, instance);
+            CoUninitialize();
+            return 1;
+        }
     }
     ui_scale = ImGui_ImplWin32_GetDpiScaleForHwnd(window);
     style.ScaleAllSizes(ui_scale);
