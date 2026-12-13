@@ -1,6 +1,6 @@
-"""Verify the native launcher using the same JSON lines as the Fenn host."""
-
+"""Exercise the dashboard protocol using isolated scene files and no real editor."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -8,37 +8,77 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-
 exe = Path(sys.argv[1]).resolve()
 manifest = tomllib.loads(Path(__file__).with_name("plugin.toml").read_text(encoding="utf-8"))
-assert manifest["mode"] == "live"
-assert manifest["run"] == [f"bin/{exe.name}"]
-events = [
-    {"type": "hello", "protocol": 1, "plugin_id": manifest["id"]},
-    {"type": "layout", "target": "tile", "size": "wide"},
-    {"type": "event", "id": "other", "kind": "click"},
-    {"type": "event", "id": "connect", "kind": "change"},
-    {"type": "event", "id": "connect", "kind": "click"},
-    {"type": "shutdown"},
-    {"type": "event", "id": "connect", "kind": "click"},
-]
+assert manifest["mode"] == "live" and manifest["run"] == [f"bin/{exe.name}"]
+assert manifest["name"] == "Virtual Camera"
+
+
+def strings(view):
+    yield view.get("text", "")
+    for child in view.get("children", []):
+        yield from strings(child)
+
+
 with tempfile.TemporaryDirectory() as directory:
-    test_exe = Path(directory) / exe.name
+    root = Path(directory)
+    test_exe = root / exe.name
     shutil.copy2(exe, test_exe)
-    result = subprocess.run(
-        [test_exe], input="not JSON\n" + "\n".join(map(json.dumps, events)) + "\n",
-        text=True, capture_output=True, check=True, timeout=5,
-    )
-messages = [json.loads(line) for line in result.stdout.splitlines()]
-assert [message["type"] for message in messages] == ["close_page", "tile", "tile", "log", "log"]
-assert messages[1]["view"]["label"] == "Ready"
-assert messages[1]["view"]["id"] == "connect"
-assert messages[2]["view"] == {"type": "text", "text": "Connected", "size": "title"}
-assert messages[3]["message"] == "Ready selected; Fenn connection confirmed."
-assert messages[4]["level"] == "error" and "Could not open the editor" in messages[4]["message"]
-assert not result.stderr, result.stderr
-eof = subprocess.run([exe], input="", capture_output=True, text=True, check=True, timeout=5)
-eof_messages = [json.loads(line) for line in eof.stdout.splitlines()]
-assert [message["type"] for message in eof_messages] == ["close_page", "tile"]
-assert eof_messages[1]["view"]["label"] == "Ready"
-print("Verified page cleanup, Ready to Connected, ignored unrelated input, shutdown, and EOF.")
+    scene_file = root / "scenes.json"
+    env = {**os.environ, "FENN_DATA_DIR": str(root)}
+
+    def run(events=(), malformed=False):
+        result = subprocess.run(
+            [test_exe], input=("not JSON\n[]\n" if malformed else "") +
+            "".join(json.dumps(event) + "\n" for event in events),
+            text=True, encoding="utf-8", capture_output=True, check=True, timeout=5, env=env,
+        )
+        assert not result.stderr, result.stderr
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    startup = run()
+    assert [item["type"] for item in startup] == ["tile", "page"]
+    page = startup[1]
+    assert "Scene 1" in list(strings(page["view"]))
+    assert any(child.get("id") == "open_editor" and child["primary"] for child in page["view"]["children"])
+    assert page["actions"][0]["id"] == "refresh"
+    # An ignored click must never launch the editor or claim the camera is connected.
+    ignored = run([
+        {"type": "tile_click"}, {"type": "event", "id": "other", "kind": "click"},
+        {"type": "event", "id": "open_editor", "kind": "change"},
+        {"type": "shutdown"}, {"type": "event", "id": "open_editor", "kind": "click"},
+    ], malformed=True)
+    assert ignored == startup
+    for version in range(1, 6):
+        scene = {"name": "Desk setup", "selected_source": 0}
+        if version == 1:
+            scene.update(image_path="private-image-path.png", visible=False)
+            expected = "1 source  /  0 visible"
+        else:
+            scene["sources"] = [{"visible": True}, {"visible": False}, {"visible": True}]
+            if version == 5:
+                for source, kind in zip(scene["sources"], ["image", "text", "image"]):
+                    source["type"] = kind
+            expected = "3 sources  /  2 visible"
+        scene_file.write_text(json.dumps({"version": version, "selected_scene": 0, "scenes": [scene]}), encoding="utf-8")
+        messages = run([{"type": "page_open"}, {"type": "event", "id": "refresh", "kind": "click"}])
+        assert [message["type"] for message in messages] == ["tile", "page"] * 3
+        for message in messages[1::2]:
+            content = list(strings(message["view"]))
+            assert "Desk setup" in content and expected in content
+            if version == 5: assert "2 images  /  1 text source" in content
+            assert "private-image-path" not in json.dumps(message)
+    small = run([{"type": "layout", "target": "tile", "size": "small"}])
+    assert small[2]["view"]["type"] == "icon"
+    # Malformed saved data is read-only and keeps Open Editor available.
+    invalid = '{"version":5, broken'
+    scene_file.write_text(invalid, encoding="utf-8")
+    failed = run()
+    assert "Scene details unavailable" in list(strings(failed[1]["view"]))
+    assert scene_file.read_text(encoding="utf-8") == invalid
+    # No editor executable exists beside this isolated launcher.
+    failure = run([{"type": "event", "id": "open_editor", "kind": "click"}])
+    assert any(item["type"] == "log" and item["level"] == "error" for item in failure)
+    assert "Could not open the editor. Please try again." in list(strings(failure[-1]["view"]))
+
+print("Verified dashboard, source summaries for schemas 1-5, refresh, tile sizes, ignored input, launch failure, invalid-data preservation, shutdown, and EOF.")

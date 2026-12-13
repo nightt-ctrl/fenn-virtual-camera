@@ -1,8 +1,9 @@
 id = "fenn-native-launcher-check"
-name = "Native Launcher Check"
-description = "Verify Fenn can launch and communicate with the native camera controller prototype."
+name = "Virtual Camera"
+description = "Manage your camera scene and open the native editor."
 icon = "video-camera"
 size = "wide"
 run = ["bin/fenn-native-launcher.exe"]
 mode = "live"
-version = "0.0.3"
+version = "0.0.4"
+page_size = [560, 360]

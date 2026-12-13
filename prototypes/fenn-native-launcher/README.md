@@ -1,6 +1,8 @@
-# Native Fenn launcher check
+# Fenn Virtual Camera prototype
 
-This prototype checks native process launch and JSON controls. Click **Ready** to confirm the Fenn connection; the tile changes to **Connected**. Click the connected tile itself to open a separate Win32/ImGui window with a source preview. No Fenn page or extra button is used. Closing the window allows it to be opened again.
+Click the **Virtual Camera** tile to open its dashboard inside Fenn. It shows the selected saved scene, total and visible source counts, and image/text counts. **Open Editor** opens the separate Win32/ImGui editor or brings its existing window forward. Closing the editor allows it to be opened again. The dashboard clearly indicates that camera output is not available yet.
+
+Scene details refresh when the page opens, or with the header's Refresh action after editing. They are a saved-scene summary, not live camera status. The controller reads the scene file without modifying it, and shows a fallback if saved data cannot be read. It does not poll files or start capture while idle. Small tiles use an icon; wider tiles show the camera label. The manifest requests a 560 x 360 page with scrolling for smaller host layouts. Views use Fenn's theme colors and documented cards, rows, and buttons.
 
 The selected image is uploaded as an immutable RGBA8 D3D11 texture and displayed with the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog.
 
@@ -8,7 +10,7 @@ Use the Sources panel's **+** button, choose **Image**, and click **Add source**
 
 The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own sources and their visibility settings. At least one scene is kept. Use the Scenes panel's edit button to rename the selected scene. The add and delete buttons create and remove scenes.
 
-The **Sources** panel has an input selector for images, webcams, video files, screen capture, and window capture. **Add source** opens the image picker; the other input types are visible but report that capture is not connected yet. Select an image in the list to preview it or change its visibility. **Replace image** changes that source's file, the up and down buttons change its order, and the delete button removes that source. The **Virtual Camera** section shows that the camera engine is not connected, and its start control is disabled until the Media Foundation engine is implemented.
+The **Sources** panel has an input selector for images, text, webcams, video files, screen capture, and window capture. **Add source** opens the image picker or creates editable text; capture types are visible but not connected yet. Select a source to preview it or change its visibility. **Replace image** changes an image source's file, the up and down buttons change source order, and the delete button removes a source. The editor's camera start control remains disabled pending engine integration.
 
 ## Build
 
@@ -29,12 +31,14 @@ For the editor, use `./build-editor.ps1 -Compiler path/to/g++.exe` with MinGW-w6
 
 1. Enable Plugin dev mode in Fenn settings.
 2. Create a plugin folder named `fenn-native-launcher-check` under `%APPDATA%\Fenn\plugins`. Copy `plugin.toml` into its root and both built executables plus `IMGUI-LICENSE.txt` into its `bin` directory. Copy `build/fonts` to `bin/fonts` as well.
-3. Add the **Native Launcher Check** tile if needed, open the notch, and click **Ready**. The tile should change to **Connected**. Click the tile to open the editor; the plugin logs `Native launcher received a tile click; opening the editor.`.
+3. Add the **Virtual Camera** tile if needed and click it to open the dashboard. Use **Open Editor** to launch or focus the native editor. Reopen the page or press its Refresh header action after scene edits. The plugin id remains `fenn-native-launcher-check`, preserving its existing placement and scene-data directory.
 4. Remove the prototype folder when finished. The smoke test works independently of a Fenn installation.
 
-The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/manifest) and [message reference](https://fenn.click/docs/messages).
+The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/manifest), [views reference](https://fenn.click/docs/views), and [message reference](https://fenn.click/docs/messages).
 
 ## Verification
+
+- Dashboard update: the controller built without compiler warnings and the protocol smoke test passed saved-scene summaries for schemas 1–5, missing/corrupt scene handling, refresh, small-tile layout, ignored input, editor launch failure, shutdown, and EOF. Installed Fenn reloaded the new Virtual Camera manifest and controller without view parse errors. Visual review and editor-button testing in the expanded host overlay remain pending; the native UI tool did not expose that overlay as a targetable window.
 
 - Built a Windows x64 executable with MinGW-w64 GCC 16.2. The protocol smoke test passed, including the click, ignored input, shutdown, and EOF.
 - The installed Fenn host discovered the manifest and started the executable. The host log and the running child process confirmed launch.
@@ -105,4 +109,6 @@ Edits render after a short debounce; pending text edits render and save on close
 
 Text is limited to 4096 UTF-8 bytes. Lines wrap at 1912 pixels; rendered textures must fit 4096 pixels per side and eight megapixels. Reduce the size or line count if an inline rendering error appears. Empty text remains an editable, transparent source. Font selection, rich text, and alignment controls are future work.
 
-After building, run `./test-sources.ps1` (or pass `-Compiler <path-to-g++>`) for geometry, native text rasterization, mixed-source storage, earlier-schema migration, and invalid-data preservation checks. Tests create a unique temporary scene directory, leaving user scene data untouched.Verified on Windows with an isolated mixed-source scene: added Text through the Sources menu, changed its content to Fenn Camera, scrubbed font size from 64 to 96, changed color, moved/resized the text in the preview, set rotation to 20 degrees and opacity to 50%, and hid the source. Reopening restored all settings and the hidden state. Showing the source restored the transformed preview; Reset transform returned to centered native dimensions, zero rotation, and full source opacity. The geometry, text pixel/color/alpha, multiline, input validation, source storage, legacy migration, and close-time edit checks passed.
+After building, run `./test-sources.ps1` (or pass `-Compiler <path-to-g++>`) for geometry, native text rasterization, mixed-source storage, earlier-schema migration, and invalid-data preservation checks. Tests create a unique temporary scene directory, leaving user scene data untouched.
+
+Verified on Windows with an isolated mixed-source scene: added Text through the Sources menu, changed its content to Fenn Camera, scrubbed font size from 64 to 96, changed color, moved/resized the text in the preview, set rotation to 20 degrees and opacity to 50%, and hid the source. Reopening restored all settings and the hidden state. Showing the source restored the transformed preview; Reset transform returned to centered native dimensions, zero rotation, and full source opacity. The geometry, text pixel/color/alpha, multiline, input validation, source storage, legacy migration, and close-time edit checks passed.
