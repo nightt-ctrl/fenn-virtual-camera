@@ -79,6 +79,10 @@ Position X/Y uses pixels from the top-left of the 1920 x 1080 preview canvas. Si
 
 Drag any position or size value left to decrease it or right to increase it (one canvas pixel per mouse pixel). Double-click or Ctrl+click a value to type an exact number. Both dragging and typing respect the same bounds.
 
+In the selected-source preview, drag the image to move it or drag a corner handle to resize it. Resizing preserves its current proportions and keeps the opposite corner fixed, with pixel rounding. The Properties values update as you drag and autosave normally. Hidden or unavailable images cannot be manipulated; use the numeric controls to bring off-canvas images back into view.
+
+Verified preview dragging on Windows with an isolated 800 x 400 image transform: moving updated X/Y, bottom-right resizing produced 962 x 481, and top-left resizing produced 854 x 427 while retaining the bottom-right anchor. Reopening restored the final placement and dimensions. Geometry regression tests cover all four corner anchors, proportional resizing, movement, and extreme coordinate/size bounds.
+
 New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
 
 Version 3 stores an optional transform per source. Version 1 and 2 files remain readable. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.

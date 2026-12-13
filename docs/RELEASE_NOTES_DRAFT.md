@@ -14,6 +14,7 @@ draft, not an announcement that these features have shipped.
 - Selected-source image preview and Properties sidebar.
 - Per-source position X/Y, width, height, and opacity controls with live preview updates.
 - Draggable position and size numbers: drag left to decrease, right to increase; double-click or Ctrl+click to enter an exact value.
+- Direct preview manipulation: drag an image to move it, or drag corner handles to resize while preserving proportions, with synced Properties controls.
 - Reset transform to fit and center the image with full opacity.
 - Saved scenes, source order, visibility, selections, and transforms restored after reopening.
 - Older scene-file migration, atomic saving, preservation of unreadable scene data, and missing-image replacement handling.

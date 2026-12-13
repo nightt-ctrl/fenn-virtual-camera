@@ -6,6 +6,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -175,6 +176,9 @@ struct Preview {
     bool load_failed = false;
     std::string storage_error;
     bool transform_dirty = false;
+    int preview_drag_mode = 0; // 0: none, 1: move, 2..5: corner resize.
+    ImageTransform preview_drag_start;
+    ImVec2 preview_drag_mouse;
     std::chrono::steady_clock::time_point transform_save_due;
 
     void request_transform_save()
@@ -764,6 +768,59 @@ struct Preview {
         draw->AddRectFilled(origin, end, IM_COL32(24, 27, 29, 255));
         if (source.image && source.image_visible && source.transform) {
             retained.push_back(source.image);
+            auto corners_for = [&](const ImageTransform& value) {
+                const ImVec2 low(origin.x + value.x * scale, origin.y + value.y * scale);
+                const ImVec2 high(low.x + value.width * scale, low.y + value.height * scale);
+                return std::array<ImVec2, 4>{low, ImVec2(high.x, low.y), high, ImVec2(low.x, high.y)};
+            };
+            const float handle_radius = 5 * ui_scale;
+            const float hit_radius = 9 * ui_scale;
+            const auto mouse = ImGui::GetMousePos();
+            const auto corners = corners_for(*source.transform);
+            ImGui::PushID(source.id.c_str());
+            ImGui::InvisibleButton("##preview_transform", ImVec2(std::max(1.0f, available.x), height));
+            const bool hovered = ImGui::IsItemHovered();
+            int hit = 0;
+            if (hovered) {
+                for (int index = 0; index < 4; ++index) {
+                    // Off-canvas handles stay unavailable until the image is moved back.
+                    const auto point = corners[index];
+                    if (point.x >= origin.x - 1 && point.x <= end.x + 1 &&
+                        point.y >= origin.y - 1 && point.y <= end.y + 1 &&
+                        std::abs(mouse.x - point.x) <= hit_radius &&
+                        std::abs(mouse.y - point.y) <= hit_radius) {
+                        hit = index + 2;
+                        break;
+                    }
+                }
+                if (!hit && mouse.x >= std::max(origin.x, corners[0].x) &&
+                    mouse.x <= std::min(end.x, corners[2].x) &&
+                    mouse.y >= std::max(origin.y, corners[0].y) &&
+                    mouse.y <= std::min(end.y, corners[2].y)) hit = 1;
+            }
+            if (ImGui::IsItemActivated()) {
+                preview_drag_mode = hit;
+                preview_drag_start = *source.transform;
+                preview_drag_mouse = mouse;
+            }
+            const bool active = ImGui::IsItemActive();
+            if ((active || ImGui::IsItemDeactivated()) && preview_drag_mode &&
+                ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+                const double dx = (mouse.x - preview_drag_mouse.x) / scale;
+                const double dy = (mouse.y - preview_drag_mouse.y) / scale;
+                const auto next = preview_drag_mode == 1 ? move_image(preview_drag_start, dx, dy) :
+                    resize_image(preview_drag_start, preview_drag_mode - 2, dx, dy);
+                const auto& old = *source.transform;
+                if (next.x != old.x || next.y != old.y || next.width != old.width || next.height != old.height) {
+                    source.transform = next;
+                    request_transform_save();
+                }
+            }
+            const int cursor_mode = active ? preview_drag_mode : hit;
+            if (cursor_mode == 1) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            else if (cursor_mode >= 2) ImGui::SetMouseCursor(
+                cursor_mode == 2 || cursor_mode == 4 ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW);
+            ImGui::PopID();
             const auto& transform = *source.transform;
             const ImVec2 low(origin.x + transform.x * scale, origin.y + transform.y * scale);
             const ImVec2 high(low.x + transform.width * scale, low.y + transform.height * scale);
@@ -771,13 +828,18 @@ struct Preview {
             draw->AddImage(source.image.Get(), low, high, ImVec2(0, 0), ImVec2(1, 1),
                            ImGui::GetColorU32(ImVec4(1, 1, 1, transform.opacity)));
             draw->AddRect(low, high, ImGui::GetColorU32(ImGuiCol_NavCursor));
+            for (const auto point : corners_for(transform)) {
+                draw->AddRectFilled(ImVec2(point.x - handle_radius, point.y - handle_radius),
+                    ImVec2(point.x + handle_radius, point.y + handle_radius),
+                    ImGui::GetColorU32(ImGuiCol_NavCursor), 2 * ui_scale);
+            }
             draw->PopClipRect();
         } else {
             ImGui::TextDisabled(source.image_visible ? "Image unavailable" : "Source hidden");
         }
         draw->AddRect(origin, end, ImGui::GetColorU32(ImGuiCol_Border));
         ImGui::SetCursorScreenPos(ImVec2(position.x, position.y + height + 8 * ui_scale));
-        ImGui::TextDisabled("1920 x 1080  |  Fit");
+        ImGui::TextDisabled("1920 x 1080  |  Drag to move, corners to resize");
 
     }
 
