@@ -1,5 +1,7 @@
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
+#include <winreg.h>
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <commdlg.h>
@@ -29,10 +31,46 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM,
 namespace {
 using Microsoft::WRL::ComPtr;
 constexpr wchar_t window_class[] = L"FennEditorPrototype";
+constexpr wchar_t camera_clsid_key[] = L"SOFTWARE\\Classes\\CLSID\\{7B89B92E-FE71-42D0-8A41-E137D06EA184}\\InprocServer32";
 UINT resize_width = 0;
 UINT resize_height = 0;
 float ui_scale = 1.0f;
 ImFont* heading_font = nullptr;
+
+bool camera_is_installed()
+{
+    HKEY key = nullptr;
+    const auto result = RegOpenKeyExW(HKEY_LOCAL_MACHINE, camera_clsid_key, 0, KEY_READ, &key);
+    if (result != ERROR_SUCCESS) return false;
+    wchar_t dll_path[32768]{};
+    DWORD bytes = sizeof(dll_path);
+    const auto value_result = RegQueryValueExW(key, nullptr, nullptr, nullptr,
+        reinterpret_cast<BYTE*>(dll_path), &bytes);
+    RegCloseKey(key);
+    return value_result == ERROR_SUCCESS && dll_path[0] != L'\0' && GetFileAttributesW(dll_path) != INVALID_FILE_ATTRIBUTES;
+}
+
+HANDLE begin_camera_install()
+{
+    wchar_t executable[32768]{};
+    const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
+    if (length == 0 || length >= std::size(executable)) return nullptr;
+    const auto script = std::filesystem::path(executable).parent_path() / L"camera-engine/install-camera.ps1";
+    if (!std::filesystem::is_regular_file(script)) {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return nullptr;
+    }
+    const auto parameters = L"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script.wstring() + L"\"";
+    SHELLEXECUTEINFOW launch{};
+    launch.cbSize = sizeof(launch);
+    launch.fMask = SEE_MASK_NOCLOSEPROCESS;
+    launch.lpVerb = L"runas";
+    launch.lpFile = L"powershell.exe";
+    launch.lpParameters = parameters.c_str();
+    launch.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&launch)) return nullptr;
+    return launch.hProcess;
+}
 
 enum class Tool { Add, Edit, Remove, Up, Down, Eye };
 
@@ -191,6 +229,24 @@ struct Preview {
     ImageTransform preview_drag_start;
     ImVec2 preview_drag_mouse;
     std::chrono::steady_clock::time_point transform_save_due;
+    HANDLE camera_install_process = nullptr;
+    bool camera_installed = camera_is_installed();
+    std::string camera_setup_message;
+
+    void update_camera_setup()
+    {
+        if (!camera_install_process || WaitForSingleObject(camera_install_process, 0) != WAIT_OBJECT_0) return;
+        DWORD exit_code = ERROR_GEN_FAILURE;
+        GetExitCodeProcess(camera_install_process, &exit_code);
+        CloseHandle(camera_install_process);
+        camera_install_process = nullptr;
+        camera_installed = camera_is_installed();
+        if (exit_code == 0 && camera_installed) {
+            camera_setup_message = "Camera installed. Select Fenn Virtual Camera in your video app.";
+        } else {
+            camera_setup_message = "Camera setup failed. Check Windows permissions and try again.";
+        }
+    }
 
     void request_transform_save()
     {
@@ -1000,6 +1056,7 @@ struct Preview {
 
     void render(HWND window)
     {
+        update_camera_setup();
         if (resize_width && resize_height) {
             context->OMSetRenderTargets(0, nullptr, nullptr);
             target.Reset();
@@ -1033,13 +1090,27 @@ struct Preview {
         }
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - 344 * ui_scale);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Camera stopped");
-        ImGui::SameLine(0, 20 * ui_scale);
-        ImGui::BeginDisabled();
-        ImGui::Button("Start camera", ImVec2(160 * ui_scale, 36 * ui_scale));
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("Camera engine integration is pending");
+        if (camera_install_process) {
+            ImGui::TextDisabled("Installing camera…");
+        } else if (camera_installed) {
+            ImGui::TextDisabled("Camera installed");
+        } else {
+            ImGui::TextDisabled("Setup needed");
+            ImGui::SameLine(0, 20 * ui_scale);
+            if (ImGui::Button("Install camera", ImVec2(160 * ui_scale, 36 * ui_scale))) {
+                camera_install_process = begin_camera_install();
+                if (camera_install_process) {
+                    camera_setup_message = "Approve the Windows prompt to install the camera.";
+                } else if (GetLastError() == ERROR_CANCELLED) {
+                    camera_setup_message = "Camera setup was cancelled.";
+                } else {
+                    camera_setup_message = "Camera installer is missing. Reinstall the Fenn plugin.";
+                }
+            }
+        }
+        if (!camera_setup_message.empty()) {
+            ImGui::SameLine(0, 12 * ui_scale);
+            ImGui::TextDisabled("%s", camera_setup_message.c_str());
         }
         if (!storage_error.empty()) {
             ImGui::TextWrapped("%s", storage_error.c_str());

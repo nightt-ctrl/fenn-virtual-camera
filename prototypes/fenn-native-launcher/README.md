@@ -1,6 +1,6 @@
 # Fenn Virtual Camera prototype
 
-Click the **Virtual Camera** tile to open its dashboard inside Fenn. It shows the selected saved scene, total and visible source counts, and image/text counts. **Open Editor** opens the separate Win32/ImGui editor or brings its existing window forward. Closing the editor allows it to be opened again. The dashboard clearly indicates that camera output is not available yet.
+Click the **Virtual Camera** tile to open its dashboard inside Fenn. It shows the selected saved scene, total and visible source counts, and image/text counts. **Open Editor** opens the separate Win32/ImGui editor or brings its existing window forward. Closing the editor allows it to be opened again. The editor checks for the Windows camera installation and offers a bundled first-run installer when needed. Windows asks for administrator approval because the camera source must be registered for the Windows camera service.
 
 Scene details refresh when the page opens, or with the header's Refresh action after editing. They are a saved-scene summary, not live camera status. The controller reads the scene file without modifying it, and shows a fallback if saved data cannot be read. It does not poll files or start capture while idle. Small tiles use an icon; wider tiles show the camera label. The manifest requests a 560 x 360 page with scrolling for smaller host layouts. Views use Fenn's theme colors and documented cards, rows, and buttons.
 
@@ -10,7 +10,7 @@ Use the Sources panel's **+** button, choose **Image**, and click **Add source**
 
 The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own sources and their visibility settings. At least one scene is kept. Use the Scenes panel's edit button to rename the selected scene. The add and delete buttons create and remove scenes.
 
-The **Sources** panel has an input selector for images, text, webcams, video files, screen capture, and window capture. **Add source** opens the image picker or creates editable text; capture types are visible but not connected yet. Select a source to preview it or change its visibility. **Replace image** changes an image source's file, the up and down buttons change source order, and the delete button removes a source. The editor's camera start control remains disabled pending engine integration.
+The **Sources** panel has an input selector for images, text, webcams, video files, screen capture, and window capture. **Add source** opens the image picker or creates editable text; capture types are visible but not connected yet. Select a source to preview it or change its visibility. **Replace image** changes an image source's file, the up and down buttons change source order, and the delete button removes a source. The camera setup control installs the Fenn Virtual Camera device. Once installed, choose **Fenn Virtual Camera** in the camera selector of the app that should use it. The camera composites still images and text in saved scenes; other capture types remain future work.
 
 ## Build
 
@@ -25,16 +25,19 @@ python smoke_test.py build/fenn-native-launcher.exe
 
 With MinGW-w64, use `g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 -static -Ibuild launcher.cpp -o build/fenn-native-launcher.exe` in place of `cl`. Python is used only for the smoke test.
 
-For the editor, use `./build-editor.ps1 -Compiler path/to/g++.exe` with MinGW-w64 on PATH. The script fetches Dear ImGui v1.92.5, checks its commit ID, builds the editor, and copies its MIT license beside the binary. The reviewed revision is `6d910d5487d11ca567b61c7824b0c78c569d62f0`. This prototype build script uses MinGW-w64. The shared MSVC/CMake build remains to be agreed with the engine developer.
+For the editor, run `./build-editor.ps1`. It uses MinGW-w64 when available and falls back to Visual Studio 2022 C++ Build Tools. The script fetches Dear ImGui v1.92.5, checks its commit ID, builds the editor, and copies its MIT license beside the binary. The reviewed revision is `6d910d5487d11ca567b61c7824b0c78c569d62f0`.
 
 ## Run in Fenn
 
-1. Enable Plugin dev mode in Fenn settings.
-2. Create a plugin folder named `fenn-native-launcher-check` under `%APPDATA%\Fenn\plugins`. Copy `plugin.toml` into its root and both built executables plus `IMGUI-LICENSE.txt` into its `bin` directory. Copy `build/fonts` to `bin/fonts` as well.
-3. Add the **Virtual Camera** tile if needed and click it to open the dashboard. Use **Open Editor** to launch or focus the native editor. Reopen the page or press its Refresh header action after scene edits. The plugin id remains `fenn-native-launcher-check`, preserving its existing placement and scene-data directory.
-4. Remove the prototype folder when finished. The smoke test works independently of a Fenn installation.
+1. On the developer PC, build the controller and editor, then run `package-plugin.ps1`.
+2. Copy the generated `dist/fenn-native-launcher-check` folder into `%APPDATA%\Fenn\plugins` on each Windows 11 x64 PC with Fenn. The folder contains the plugin, camera engine, fonts, and first-run installer.
+3. Enable Plugin dev mode in Fenn settings, add the **Virtual Camera** tile if needed, and click it to open the dashboard. Use **Open Editor** to launch or focus the native editor. On first install, choose **Install camera** and approve the Windows prompt. Reopen the page or press its Refresh header action after scene edits. The plugin id remains `fenn-native-launcher-check`, preserving its existing placement and scene-data directory.
 
 The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/manifest), [views reference](https://fenn.click/docs/views), and [message reference](https://fenn.click/docs/messages).
+
+## Shared plugin package
+
+The shared package includes the editor, controller, Windows camera DLL, camera manager, and setup/removal scripts. Build the controller and editor first, then run `package-plugin.ps1` to stage a portable plugin folder. Copy that folder to `%APPDATA%\Fenn\plugins\fenn-native-launcher-check` on another Windows 11 x64 PC with Fenn. The camera setup is included; the first install requires one administrator approval. No Visual Studio, source checkout, or separate engine download is needed on the receiving PC.
 
 ## Verification
 
@@ -61,15 +64,15 @@ Saved images load when their source is selected. If a file is missing or unreada
 
 ## Multiple image sources
 
-The preview displays the selected source. Combining sources into a camera frame is pending integration with the camera engine. Source order is stored top-first for that future integration.
+The editor preview displays the selected source. The installed camera engine reads the saved scene and composites still-image and text sources with their order, visibility, transparency, and transforms. Webcam, video, GIF, screen, and window capture sources are not connected yet. Source order is stored top-first.
 
-The scene file now uses version 5. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 5. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. These identifiers currently belong to this prototype's storage format; the shared engine contract remains subject to both developers' review.
+The scene file now uses version 5. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 5. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. The current camera engine reads the scene and source fields needed for image and text composition.
 
 ## Editor layout
 
 The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected source's controls: a thumbnail and replacement action for images, or content, font size, and color for text, plus visibility and transforms for either type. Hover the toolbar icons for their action names.
 
-The camera start button remains disabled pending engine integration. Position, size, rotation, and opacity edit the selected image on an editor-only 1920 x 1080 canvas. The preview continues to show the selected source while composition is being integrated. These statuses reflect the current prototype.
+The camera setup control registers the virtual camera on Windows. Position, size, rotation, and opacity edit the selected source on the editor's 1920 x 1080 canvas. The engine applies these transforms to saved image and text sources in its camera output.
 
 The design review used [unslop by Damir Sokolovsky](https://heydamir.design/unslop), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -93,7 +96,7 @@ Verified rotation on Windows: scrubbing to 45 degrees rotated the preview and ha
 
 New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit, zero rotation, and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
 
-Version 5 stores a source type, optional transform, and image or text settings per source. Version 1, 2, 3, and 4 files remain readable; pre-rotation versions default to zero rotation. Invalid angles pause autosave to preserve the original file. Edits autosave after a short debounce and pending changes flush when the editor closes. This local preview continues to display one selected source; final engine compositing and its shared transform contract remain pending joint review.
+Version 5 stores a source type, optional transform, and image or text settings per source. Version 1, 2, 3, and 4 files remain readable; pre-rotation versions default to zero rotation. Invalid angles pause autosave to preserve the original file. Edits autosave after a short debounce and pending changes flush when the editor closes. The camera engine consumes this version 5 format for still-image and text composition.
 
 Run the geometry regression test from this directory with `g++ -std=c++20 transform_test.cpp -o build/transform-test.exe`, then run `build/transform-test.exe`.
 
