@@ -86,6 +86,16 @@ HRESULT SceneCompositor::Initialize(UINT width, UINT height) {
 }
 
 std::filesystem::path SceneCompositor::SceneFile() const {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Fenn\\Virtual Camera", 0,
+        KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
+        wchar_t scenePath[32768]{};
+        DWORD type = 0, bytes = sizeof(scenePath);
+        const LONG result = RegQueryValueExW(key, L"SceneFile", nullptr, &type,
+            reinterpret_cast<BYTE*>(scenePath), &bytes);
+        RegCloseKey(key);
+        if (result == ERROR_SUCCESS && type == REG_SZ && scenePath[0]) return std::filesystem::path(scenePath);
+    }
     const auto data = EnvironmentValue(L"FENN_DATA_DIR");
     if (!data.empty()) return std::filesystem::path(data) / L"scenes.json";
     const auto appData = EnvironmentValue(L"APPDATA");
@@ -164,7 +174,7 @@ HRESULT SceneCompositor::UploadTexture(Layer& layer, const BYTE* rgba, UINT widt
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width; desc.Height = height; desc.MipLevels = 1; desc.ArraySize = 1;
     desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM; desc.SampleDesc.Count = 1;
-    desc.Usage = D3D11_USAGE_IMMUTABLE; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA initial{rgba, width * 4, 0};
     ComPtr<ID3D11Texture2D> texture;
     HRESULT hr = m_device->CreateTexture2D(&desc, &initial, &texture);
@@ -255,13 +265,14 @@ HRESULT SceneCompositor::ReloadScene() {
     try {
         const auto root = JsonObject::Parse(winrt::hstring(json));
         const auto version = static_cast<unsigned>(root.GetNamedNumber(L"version"));
-        if (version < 1 || version > 5) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
+        if (version < 1 || version > 6) return HRESULT_FROM_WIN32(ERROR_REVISION_MISMATCH);
         const auto scenes = root.GetNamedArray(L"scenes");
         const auto selected = static_cast<uint32_t>(root.GetNamedNumber(L"selected_scene"));
         if (selected >= scenes.Size()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
         const auto scene = scenes.GetAt(selected).GetObject();
         std::vector<Layer> layers;
         uint64_t pixelsBudget = 0;
+        size_t dynamicSourceCount = 0;
         if (version == 1) {
             const auto image = scene.GetNamedString(L"image_path", L"");
             if (!image.empty()) {
@@ -277,7 +288,9 @@ HRESULT SceneCompositor::ReloadScene() {
                 const auto source = sources.GetAt(i).GetObject();
                 Layer layer;
                 layer.visible = source.GetNamedBoolean(L"visible", true);
-                if (version >= 5 && source.GetNamedString(L"type", L"image") == L"text") {
+                const auto type = version >= 5 ? source.GetNamedString(L"type", L"image") : winrt::hstring(L"image");
+                const auto sourceId = winrt::to_string(source.GetNamedString(L"id", L""));
+                if (type == L"text") {
                     layer.text = true;
                     const auto settings = source.GetNamedObject(L"text");
                     const auto content = settings.GetNamedString(L"content", L"");
@@ -294,7 +307,34 @@ HRESULT SceneCompositor::ReloadScene() {
                         layer.color[c] = value;
                     }
                     if (!colorOk || FAILED(RenderText(layer))) continue;
+                } else if (type == L"video") {
+                    const auto path = source.GetNamedString(L"file_path", L"");
+                    const std::filesystem::path videoPath(std::wstring(path.c_str()));
+                    if (path.empty() || !videoPath.is_absolute()) continue;
+                    layer.dynamic = true;
+                    if (layer.visible && ++dynamicSourceCount > 2) return HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES);
+                    if (layer.visible) layer.capture = std::make_shared<SourceCapture>(SourceCapture::Kind::Pipe,
+                        std::filesystem::path{}, std::wstring{}, sourceId);
+                } else if (type == L"webcam") {
+                    layer.dynamic = true;
+                    if (layer.visible && ++dynamicSourceCount > 2) return HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES);
+                    if (layer.visible) layer.capture = std::make_shared<SourceCapture>(SourceCapture::Kind::Pipe,
+                        std::filesystem::path{}, std::wstring{}, sourceId);
+                } else if (type == L"screen") {
+                    layer.dynamic = true;
+                    if (layer.visible && ++dynamicSourceCount > 2) return HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES);
+                    if (layer.visible) layer.capture = std::make_shared<SourceCapture>(SourceCapture::Kind::Pipe,
+                        std::filesystem::path{}, std::wstring{}, sourceId);
+                } else if (type == L"window") {
+                    const auto title = source.GetNamedString(L"window_title", L"");
+                    if (title.empty()) continue;
+                    layer.dynamic = true;
+                    layer.windowTitle = std::wstring(title.c_str());
+                    if (layer.visible && ++dynamicSourceCount > 2) return HRESULT_FROM_WIN32(ERROR_TOO_MANY_NAMES);
+                    if (layer.visible) layer.capture = std::make_shared<SourceCapture>(SourceCapture::Kind::Pipe,
+                        std::filesystem::path{}, std::wstring{}, sourceId);
                 } else {
+                    if (type != L"image") continue;
                     const auto path = source.GetNamedString(L"image_path", L"");
                     const std::filesystem::path imagePath(std::wstring(path.c_str()));
                     if (path.empty() || !imagePath.is_absolute()) continue;
@@ -400,6 +440,33 @@ HRESULT SceneCompositor::Render(BYTE* destination, DWORD length, LONG pitch) {
     D3D11_VIEWPORT viewport{0,0,static_cast<float>(m_width),static_cast<float>(m_height),0,1};
     m_context->RSSetViewports(1, &viewport);
     m_context->ClearRenderTargetView(m_targetView.Get(), clear);
+    for (auto& layer : m_layers) {
+        if (!layer.visible || !layer.dynamic || !layer.capture) continue;
+        const auto frame = layer.capture->LatestFrame();
+        if (!frame || frame == layer.uploadedFrame) continue;
+        const UINT width = frame->width;
+        const UINT height = frame->height;
+        if (!width || !height || static_cast<uint64_t>(width) * height > 8ull * 1024 * 1024 ||
+            frame->rgba.size() != static_cast<size_t>(width) * height * 4) continue;
+        bool updateExisting = false;
+        if (layer.texture && layer.pixelWidth == width && layer.pixelHeight == height) {
+            ComPtr<ID3D11Resource> resource;
+            layer.texture->GetResource(&resource);
+            ComPtr<ID3D11Texture2D> texture;
+            if (SUCCEEDED(resource.As(&texture))) {
+                m_context->UpdateSubresource(texture.Get(), 0, nullptr, frame->rgba.data(), width * 4, 0);
+                updateExisting = true;
+            }
+        }
+        if (!updateExisting && FAILED(UploadTexture(layer, frame->rgba.data(), width, height))) continue;
+        layer.uploadedFrame = frame;
+        if (layer.width <= 0 || layer.height <= 0) {
+            layer.width = static_cast<float>(width);
+            layer.height = static_cast<float>(height);
+            layer.x = (kCanvasWidth - layer.width) * 0.5f;
+            layer.y = (kCanvasHeight - layer.height) * 0.5f;
+        }
+    }
     for (auto iter = m_layers.rbegin(); iter != m_layers.rend(); ++iter) {
         if (iter->visible && iter->texture) {
             const HRESULT hr = DrawLayer(*iter);

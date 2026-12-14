@@ -5,8 +5,10 @@
 #include <chrono>
 #include <filesystem>
 #include <mutex>
+#include <memory>
 #include <string>
 #include <vector>
+#include "source_capture.h"
 
 class SceneCompositor {
 public:
@@ -17,7 +19,11 @@ private:
     struct Layer {
         bool visible = true;
         bool text = false;
+        bool dynamic = false;
         std::filesystem::path imagePath;
+        std::wstring windowTitle;
+        std::shared_ptr<SourceCapture> capture;
+        std::shared_ptr<const SourceCapture::Frame> uploadedFrame;
         std::string textContent;
         float fontSize = 64.0f;
         float color[4]{1, 1, 1, 1};
