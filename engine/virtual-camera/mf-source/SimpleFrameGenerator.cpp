@@ -13,8 +13,8 @@ HRESULT SimpleFrameGenerator::Initialize(_In_ IMFMediaType* pMediaType)
         RETURN_HR_MSG(MF_E_UNSUPPORTED_FORMAT, "Unsupported format: %s", winrt::to_hstring(m_subType).data());
     }
     MFGetAttributeSize(pMediaType, MF_MT_FRAME_SIZE, &m_width, &m_height);
-
-    return S_OK;
+    m_compositor = std::make_unique<SceneCompositor>();
+    return m_compositor->Initialize(m_width, m_height);
 }
 
 /*:
@@ -32,11 +32,10 @@ HRESULT SimpleFrameGenerator::CreateFrame(
     _In_ LONG pitch,
     _In_ ULONG rgbMask)
 {
+    (void)rgbMask;
     if (m_subType == MFVideoFormat_RGB32)
     {
-        DEBUG_MSG(L"RGB32 frames %s\n", winrt::to_hstring(MFVideoFormat_RGB32).data());
-
-        RETURN_IF_FAILED(_CreateRGB32Frame(pBuf, len, pitch, m_width, m_height, rgbMask));
+        RETURN_IF_FAILED(m_compositor->Render(pBuf, len, pitch));
     }
     else if(m_subType == MFVideoFormat_NV12)
     {
@@ -46,7 +45,7 @@ HRESULT SimpleFrameGenerator::CreateFrame(
         wil::unique_cotaskmem_ptr<BYTE[]> spBuff = wil::make_unique_cotaskmem_nothrow<BYTE[]>(frameBuffLen);
         RETURN_IF_NULL_ALLOC(spBuff.get());
 
-        RETURN_IF_FAILED(_CreateRGB32Frame(spBuff.get(), frameBuffLen, m_width * 4, m_width, m_height, rgbMask));
+        RETURN_IF_FAILED(m_compositor->Render(spBuff.get(), frameBuffLen, m_width * 4));
         RETURN_IF_FAILED(RGB32ToNV12Frame(spBuff.get(), frameBuffLen, m_width * 4, m_width, m_height, pBuf, len, pitch));
     }
     else

@@ -50,6 +50,7 @@
     <ClCompile Include="HWMediaStream.cpp" />
     <ClCompile Include="pch.cpp" />
     <ClCompile Include="SimpleFrameGenerator.cpp" />
+    <ClCompile Include="..\..\compositor\scene_compositor.cpp" />
     <ClCompile Include="SimpleMediaSource.cpp" />
     <ClCompile Include="VirtualCameraMediaSourceActivate.cpp" />
     <ClCompile Include="SimpleMediaStream.cpp" />
@@ -63,6 +64,7 @@
     <ClInclude Include="HWMediaStream.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="SimpleFrameGenerator.h" />
+    <ClInclude Include="..\..\compositor\scene_compositor.h" />
     <ClInclude Include="SimpleMediaSource.h" />
     <ClInclude Include="VirtualCameraMediaSourceActivate.h" />
     <ClInclude Include="SimpleMediaStream.h" />
@@ -181,6 +183,11 @@
     <Import Project="PropertySheet.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup>
+    <Link>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;d3dcompiler.lib;windowscodecs.lib;d2d1.lib;dwrite.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <PreprocessorDefinitions>_DEBUG;WINAPI_FAMILY=WINAPI_FAMILY_DESKTOP_APP;WINAPI_PARTITION_DESKTOP=1;WINAPI_PARTITION_SYSTEM=1;WINAPI_PARTITION_APP=1;WINAPI_PARTITION_PC_APP=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>

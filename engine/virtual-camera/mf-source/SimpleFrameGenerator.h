@@ -6,6 +6,9 @@
 #ifndef SIMPLE_FRAME_GENERATOR_H
 #define SIMPLE_FRAME_GENERATOR_H
 
+#include "../../compositor/scene_compositor.h"
+#include <memory>
+
 class SimpleFrameGenerator
 {
 public:
@@ -39,6 +42,7 @@ private:
     UINT32 m_width = 0;
     UINT32 m_height = 0;
     GUID m_subType = GUID_NULL;
+    std::unique_ptr<SceneCompositor> m_compositor;
 
 };
 
