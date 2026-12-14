@@ -21,11 +21,14 @@
 #include <optional>
 #include <vector>
 #include <utility>
+#include <unordered_map>
+#include <memory>
 #include "imgui.h"
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
 #include "image_transform.hpp"
 #include "text_source.hpp"
+#include "camera-engine/source_capture.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -243,6 +246,7 @@ struct EditorSource {
     std::string id;
     std::string type = "image";
     std::string window_title;
+    std::string webcam_device;
     ComPtr<ID3D11ShaderResourceView> image;
     UINT image_width = 0;
     UINT image_height = 0;
@@ -267,6 +271,12 @@ struct Scene {
 };
 
 struct Preview {
+    struct LivePreview {
+        std::unique_ptr<SourceCapture> capture;
+        std::shared_ptr<const SourceCapture::Frame> frame;
+        ComPtr<ID3D11Texture2D> surface;
+        ComPtr<ID3D11ShaderResourceView> texture;
+    };
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain> swap_chain;
@@ -289,6 +299,13 @@ struct Preview {
     std::string camera_setup_message;
     bool window_picker_requested = false;
     std::vector<WindowChoice> window_choices;
+    std::unordered_map<std::string, LivePreview> live_previews;
+    bool preview_started = false;
+    std::chrono::steady_clock::time_point preview_started_at;
+    std::string preview_error;
+    std::vector<SourceCapture::WebcamDevice> webcam_choices;
+    bool webcam_picker_requested = false;
+    bool webcam_choices_loaded = false;
 
     void ensure_capture_host()
     {
@@ -302,7 +319,7 @@ struct Preview {
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
         if (length == 0 || length >= std::size(executable)) return;
-        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.10.exe";
+        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.11.exe";
         if (!std::filesystem::is_regular_file(host)) {
             camera_setup_message = "Capture helper missing. Reinstall the bundled Fenn plugin.";
             return;
@@ -322,6 +339,70 @@ struct Preview {
             camera_setup_message.clear();
         } else {
             camera_setup_message = "Could not start the live capture helper.";
+        }
+    }
+
+    static bool is_live(const EditorSource& source)
+    {
+        return source.type == "video" || source.type == "webcam" || source.type == "screen" || source.type == "window";
+    }
+
+    void update_live_preview_captures()
+    {
+        std::set<std::string> wanted;
+        if (preview_started && selected_scene < scenes.size()) {
+            auto& current = scenes[selected_scene];
+            size_t count = 0;
+            for (const auto& source : current.sources) {
+                if (!source.image_visible || !is_live(source) || count++ >= 2) continue;
+                wanted.insert(source.id);
+                if (live_previews.contains(source.id)) continue;
+                try {
+                    SourceCapture::Kind kind = SourceCapture::Kind::Video;
+                    if (source.type == "webcam") kind = SourceCapture::Kind::Webcam;
+                    else if (source.type == "screen") kind = SourceCapture::Kind::Screen;
+                    else if (source.type == "window") kind = SourceCapture::Kind::Window;
+                    LivePreview preview;
+                    preview.capture = std::make_unique<SourceCapture>(kind, source.image_path,
+                        utf8_to_wide(source.window_title), source.id, utf8_to_wide(source.webcam_device));
+                    live_previews.emplace(source.id, std::move(preview));
+                } catch (...) {
+                    preview_error = "Could not start preview capture.";
+                }
+            }
+        }
+        for (auto item = live_previews.begin(); item != live_previews.end();) {
+            if (!wanted.contains(item->first)) item = live_previews.erase(item);
+            else ++item;
+        }
+        for (auto& [id, preview] : live_previews) {
+            const auto frame = preview.capture->LatestFrame();
+            if (!frame || frame == preview.frame || !frame->width || !frame->height) continue;
+            if (frame->rgba.size() != static_cast<size_t>(frame->width) * frame->height * 4) continue;
+            D3D11_TEXTURE2D_DESC description{};
+            description.Width = frame->width;
+            description.Height = frame->height;
+            description.MipLevels = 1;
+            description.ArraySize = 1;
+            description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            description.SampleDesc.Count = 1;
+            description.Usage = D3D11_USAGE_DEFAULT;
+            description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            if (!preview.surface || preview.frame->width != frame->width || preview.frame->height != frame->height) {
+                D3D11_SUBRESOURCE_DATA initial{};
+                initial.pSysMem = frame->rgba.data();
+                initial.SysMemPitch = frame->width * 4;
+                ComPtr<ID3D11Texture2D> surface;
+                ComPtr<ID3D11ShaderResourceView> view;
+                if (FAILED(device->CreateTexture2D(&description, &initial, &surface)) ||
+                    FAILED(device->CreateShaderResourceView(surface.Get(), nullptr, &view))) continue;
+                preview.surface = std::move(surface);
+                preview.texture = std::move(view);
+            } else {
+                context->UpdateSubresource(preview.surface.Get(), 0, nullptr, frame->rgba.data(), frame->width * 4, 0);
+            }
+            preview.frame = frame;
+            preview_error.clear();
         }
     }
 
@@ -419,7 +500,7 @@ struct Preview {
                         throw std::runtime_error("Invalid source identifier.");
                     }
                     source.image_visible = entry.at("visible").get<bool>();
-                    if (document.at("version") == 5 || document.at("version") == 6) {
+                    if (document.at("version") >= 5) {
                         const auto type = entry.at("type").get<std::string>();
                         if (type != "image" && type != "text" && type != "video" &&
                             type != "webcam" && type != "screen" && type != "window")
@@ -461,7 +542,12 @@ struct Preview {
                         source.image_height = 360;
                         if (!source.transform) source.transform = fit_image_to_canvas(640, 360);
                     } else if (source.type == "webcam" || source.type == "screen") {
-                        source.image_name = source.type == "webcam" ? "Webcam (default)" : "Screen capture";
+                        if (source.type == "webcam" && entry.contains("webcam_device")) {
+                            source.webcam_device = entry.at("webcam_device").get<std::string>();
+                            if (source.webcam_device.size() > 2048 || utf8_to_wide(source.webcam_device).empty())
+                                throw std::runtime_error("Invalid webcam device.");
+                        }
+                        source.image_name = source.type == "webcam" ? "Webcam" : "Screen capture";
                         source.image_width = 1920;
                         source.image_height = 1080;
                         if (!source.transform) source.transform = fit_image_to_canvas(source.image_width, source.image_height);
@@ -549,6 +635,8 @@ struct Preview {
                         entry["file_path"] = utf8_path;
                     } else if (source.type == "window") {
                         entry["window_title"] = source.window_title;
+                    } else if (source.type == "webcam") {
+                        entry["webcam_device"] = source.webcam_device;
                     } else if (source.type == "image") {
                         const auto utf8_path = wide_to_utf8(source.image_path.wstring());
                         entry["image_path"] = utf8_path;
@@ -1137,7 +1225,34 @@ struct Preview {
                 if (ImGui::Button("Replace video", ImVec2(-1, 0))) open_video(window, true);
                 ImGui::TextDisabled("Playback starts when a video app opens Fenn Virtual Camera and loops at the end.");
             } else if (source.type == "webcam") {
-                ImGui::TextWrapped("Uses the first available Windows webcam.");
+                if (!webcam_choices_loaded) {
+                    webcam_choices = SourceCapture::EnumerateWebcams();
+                    webcam_choices_loaded = true;
+                }
+                std::string selectedCamera = "Choose a webcam";
+                const auto selectedLink = utf8_to_wide(source.webcam_device);
+                for (const auto& choice : webcam_choices) {
+                    if (choice.second == selectedLink) selectedCamera = wide_to_utf8(choice.first);
+                }
+                if (ImGui::BeginCombo("Webcam", selectedCamera.c_str())) {
+                    if (webcam_choices.empty()) ImGui::TextDisabled("No webcam was found.");
+                    for (size_t index = 0; index < webcam_choices.size(); ++index) {
+                        const auto& choice = webcam_choices[index];
+                        const auto label = wide_to_utf8(choice.first) + "##camera" + std::to_string(index);
+                        if (ImGui::Selectable(label.c_str(), choice.second == selectedLink)) {
+                            source.webcam_device = wide_to_utf8(choice.second);
+                            source.image_name = wide_to_utf8(choice.first);
+                            save_requested = true;
+                            live_previews.erase(source.id);
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                if (ImGui::Button("Refresh webcams")) {
+                    webcam_choices = SourceCapture::EnumerateWebcams();
+                    webcam_choices_loaded = true;
+                }
+                if (webcam_choices.empty()) ImGui::TextDisabled("Connect a webcam and refresh the list.");
                 ImGui::TextDisabled("Camera privacy permission must be enabled in Windows Settings.");
             } else if (source.type == "screen") {
                 ImGui::TextWrapped("Captures the full virtual desktop.");
@@ -1232,14 +1347,40 @@ struct Preview {
 
     void draw_preview(std::vector<ComPtr<ID3D11ShaderResourceView>>& retained)
     {
-        ImGui::TextDisabled("Selected source preview");
+        ImGui::TextDisabled("Scene preview");
+        ImGui::SameLine();
+        if (ImGui::Button(preview_started ? "Stop" : "Start", ImVec2(84 * ui_scale, 30 * ui_scale))) {
+            preview_started = !preview_started;
+            preview_error.clear();
+            if (preview_started) {
+                preview_started_at = std::chrono::steady_clock::now();
+                ensure_capture_host();
+            }
+            else live_previews.clear();
+        }
         auto& scene = scenes[selected_scene];
         if (scene.sources.empty()) {
             ImGui::TextUnformatted("Add a source to begin");
             return;
         }
         auto& source = scene.sources[scene.selected_source];
-        ensure_source_loaded(source);
+        update_live_preview_captures();
+        for (auto& layer : scene.sources) ensure_source_loaded(layer);
+        const bool hasLiveSource = std::any_of(scene.sources.begin(), scene.sources.end(), [&](const auto& item) {
+            return item.image_visible && is_live(item);
+        });
+        const bool hasLiveFrame = std::any_of(live_previews.begin(), live_previews.end(), [](const auto& item) {
+            return static_cast<bool>(item.second.frame);
+        });
+        if (preview_started && hasLiveSource && !hasLiveFrame && preview_error.empty() &&
+            std::chrono::steady_clock::now() - preview_started_at > std::chrono::seconds(5)) {
+            preview_error = "No live frames arrived. Check the webcam selection, video file, and Windows camera privacy settings.";
+        }
+        auto texture_for = [&](EditorSource& item) -> ID3D11ShaderResourceView* {
+            if (item.image) return item.image.Get();
+            const auto live = live_previews.find(item.id);
+            return live == live_previews.end() ? nullptr : live->second.texture.Get();
+        };
         const float footer = 28 * ui_scale;
         const auto available = ImGui::GetContentRegionAvail();
         const float height = std::max(1.0f, available.y - footer);
@@ -1253,8 +1394,38 @@ struct Preview {
         const ImVec2 end(origin.x + canvas_width, origin.y + canvas_height);
         auto* draw = ImGui::GetWindowDrawList();
         draw->AddRectFilled(origin, end, IM_COL32(24, 27, 29, 255));
-        if (source.image && source.image_visible && source.transform) {
-            retained.push_back(source.image);
+        for (auto& layer : scene.sources) {
+            if (!layer.image_visible || !layer.transform) continue;
+            auto* texture = texture_for(layer);
+            const auto points = image_corners(*layer.transform);
+            std::array<ImVec2, 4> screenPoints;
+            for (int index = 0; index < 4; ++index)
+                screenPoints[index] = ImVec2(origin.x + static_cast<float>(points[index].x) * scale,
+                    origin.y + static_cast<float>(points[index].y) * scale);
+            if (texture) {
+                if (layer.image) retained.push_back(layer.image);
+                const auto& value = *layer.transform;
+                draw->PushClipRect(origin, end, true);
+                draw->AddImageQuad(texture, screenPoints[0], screenPoints[1], screenPoints[2], screenPoints[3],
+                    ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1),
+                    ImGui::GetColorU32(ImVec4(1, 1, 1, value.opacity)));
+                draw->PopClipRect();
+            } else if (is_live(layer)) {
+                const ImVec2 a = screenPoints[0], b = screenPoints[2];
+                draw->PushClipRect(origin, end, true);
+                draw->AddRectFilled(a, b, IM_COL32(38, 45, 47, 255));
+                draw->AddRect(a, b, IM_COL32(112, 154, 142, 255));
+                const std::string message = preview_started ? "Waiting for live frames" : "Press Start to preview";
+                const auto textSize = ImGui::CalcTextSize(message.c_str());
+                draw->AddText(ImVec2(a.x + std::max(0.0f, (b.x - a.x - textSize.x) * 0.5f),
+                    a.y + std::max(0.0f, (b.y - a.y - textSize.y) * 0.5f)),
+                    IM_COL32(205, 216, 212, 255), message.c_str());
+                draw->PopClipRect();
+            }
+        }
+        auto* selectedTexture = texture_for(source);
+        if (selectedTexture && source.image_visible && source.transform) {
+            if (source.image) retained.push_back(source.image);
             auto corners_for = [&](const ImageTransform& value) {
                 const auto points = image_corners(value);
                 std::array<ImVec2, 4> result;
@@ -1322,7 +1493,7 @@ struct Preview {
             const auto& transform = *source.transform;
             const auto points = corners_for(transform);
             draw->PushClipRect(origin, end, true);
-            draw->AddImageQuad(source.image.Get(), points[0], points[1], points[2], points[3],
+            draw->AddImageQuad(selectedTexture, points[0], points[1], points[2], points[3],
                            ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1),
                            ImGui::GetColorU32(ImVec4(1, 1, 1, transform.opacity)));
             draw->AddPolyline(points.data(), 4, ImGui::GetColorU32(ImGuiCol_NavCursor), ImDrawFlags_Closed, 1.0f);
@@ -1332,7 +1503,7 @@ struct Preview {
                     ImGui::GetColorU32(ImGuiCol_NavCursor), 2 * ui_scale);
             }
             draw->PopClipRect();
-        } else if (source.type != "image" && source.image_visible && source.transform) {
+        } else if (source.type != "image" && source.image_visible && source.transform && !selectedTexture) {
             const auto corners = image_corners(*source.transform);
             const ImVec2 top_left(origin.x + corners[0].x * scale, origin.y + corners[0].y * scale);
             const ImVec2 bottom_right(origin.x + corners[3].x * scale, origin.y + corners[3].y * scale);
@@ -1342,15 +1513,18 @@ struct Preview {
                 source.type == "screen" ? "SCREEN" : "WINDOW";
             const auto label = std::string(kind) + "  |  " + source.image_name;
             const ImVec2 text_size = ImGui::CalcTextSize(label.c_str());
-            draw->AddText(ImVec2(top_left.x + (bottom_right.x - top_left.x - text_size.x) * 0.5f,
-                top_left.y + (bottom_right.y - top_left.y - text_size.y) * 0.5f),
+            draw->PushClipRect(origin, end, true);
+            draw->AddText(ImVec2(top_left.x + std::max(0.0f, (bottom_right.x - top_left.x - text_size.x) * 0.5f),
+                top_left.y + std::max(0.0f, (bottom_right.y - top_left.y - text_size.y) * 0.5f)),
                 IM_COL32(225, 233, 230, 255), label.c_str());
+            draw->PopClipRect();
         } else {
             ImGui::TextDisabled(source.image_visible ? "Source unavailable" : "Source hidden");
         }
         draw->AddRect(origin, end, ImGui::GetColorU32(ImGuiCol_Border));
         ImGui::SetCursorScreenPos(ImVec2(position.x, position.y + height + 8 * ui_scale));
         ImGui::TextDisabled("1920 x 1080  |  Drag to move, corners to resize");
+        if (!preview_error.empty()) ImGui::TextWrapped("%s", preview_error.c_str());
 
     }
 

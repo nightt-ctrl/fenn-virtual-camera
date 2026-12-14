@@ -25,9 +25,11 @@ struct CaptureDescription {
     SourceCapture::Kind kind;
     std::filesystem::path path;
     std::wstring window_title;
+    std::wstring webcam_device;
 
     bool operator==(const CaptureDescription& other) const {
-        return id == other.id && kind == other.kind && path == other.path && window_title == other.window_title;
+        return id == other.id && kind == other.kind && path == other.path &&
+            window_title == other.window_title && webcam_device == other.webcam_device;
     }
 };
 
@@ -81,7 +83,11 @@ std::vector<CaptureDescription> selected_captures(const std::filesystem::path& s
                 capture.kind = SourceCapture::Kind::Video;
                 capture.path = std::filesystem::path(utf8_to_wide(source.at("file_path").get<std::string>()));
                 if (!capture.path.is_absolute()) continue;
-            } else if (type == "webcam") capture.kind = SourceCapture::Kind::Webcam;
+            } else if (type == "webcam") {
+                capture.kind = SourceCapture::Kind::Webcam;
+                if (source.contains("webcam_device"))
+                    capture.webcam_device = utf8_to_wide(source.at("webcam_device").get<std::string>());
+            }
             else if (type == "screen") capture.kind = SourceCapture::Kind::Screen;
             else if (type == "window") {
                 capture.kind = SourceCapture::Kind::Window;
@@ -140,7 +146,8 @@ private:
     }
 
     void Stream(HANDLE pipe) {
-        SourceCapture capture(m_description.kind, m_description.path, m_description.window_title);
+        SourceCapture capture(m_description.kind, m_description.path, m_description.window_title,
+            m_description.id, m_description.webcam_device);
         std::shared_ptr<const SourceCapture::Frame> previous;
         while (!m_stopping.load()) {
             const auto frame = capture.LatestFrame();

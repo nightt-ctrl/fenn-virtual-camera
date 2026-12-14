@@ -21,7 +21,8 @@ constexpr UINT kLiveInputWidth = 1280;
 constexpr UINT kLiveInputHeight = 720;
 
 HRESULT CreateReader(SourceCapture::Kind kind, const std::filesystem::path& path,
-                     ComPtr<IMFSourceReader>& reader, ComPtr<IMFMediaSource>& source) {
+                     ComPtr<IMFSourceReader>& reader, ComPtr<IMFMediaSource>& source,
+                     const std::wstring& webcamDevice) {
     if (kind == SourceCapture::Kind::Video) {
         ComPtr<IMFAttributes> readerAttributes;
         HRESULT hr = MFCreateAttributes(&readerAttributes, 1);
@@ -47,13 +48,18 @@ HRESULT CreateReader(SourceCapture::Kind kind, const std::filesystem::path& path
     ComPtr<IMFActivate> chosen;
     if (kind == SourceCapture::Kind::Webcam) {
         for (UINT32 i = 0; i < count; ++i) {
-            WCHAR* name = nullptr;
+                WCHAR* name = nullptr;
             UINT32 length = 0;
-            if (SUCCEEDED(devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &length))) {
-                const bool isFennVirtual = _wcsicmp(name, L"Fenn Virtual Camera") == 0;
-                CoTaskMemFree(name);
-                if (!isFennVirtual) { chosen = devices[i]; break; }
-            }
+            WCHAR* link = nullptr;
+            UINT32 linkLength = 0;
+            const HRESULT nameHr = devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &length);
+            const HRESULT linkHr = devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
+                &link, &linkLength);
+            const bool isFennVirtual = SUCCEEDED(nameHr) && _wcsicmp(name, L"Fenn Virtual Camera") == 0;
+            const bool matches = webcamDevice.empty() || (SUCCEEDED(linkHr) && webcamDevice == link);
+            if (name) CoTaskMemFree(name);
+            if (link) CoTaskMemFree(link);
+            if (!isFennVirtual && matches) { chosen = devices[i]; break; }
         }
     }
     if (kind == SourceCapture::Kind::Video) chosen = nullptr;
@@ -137,10 +143,46 @@ bool ReadRgba(IMFSample* sample, UINT width, UINT height, std::vector<BYTE>& pix
 }
 
 SourceCapture::SourceCapture(Kind kind, std::filesystem::path path, std::wstring windowTitle,
-                             std::string sourceId)
+                             std::string sourceId, std::wstring webcamDevice)
     : m_kind(kind), m_path(std::move(path)), m_windowTitle(std::move(windowTitle)),
-      m_sourceId(std::move(sourceId)),
+      m_sourceId(std::move(sourceId)), m_webcamDevice(std::move(webcamDevice)),
       m_thread(&SourceCapture::Run, this) {}
+
+std::vector<SourceCapture::WebcamDevice> SourceCapture::EnumerateWebcams() {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool uninitializeCom = SUCCEEDED(com);
+    std::vector<WebcamDevice> result;
+    if (FAILED(com) && com != RPC_E_CHANGED_MODE) return result;
+    if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) {
+        if (uninitializeCom) CoUninitialize();
+        return result;
+    }
+    ComPtr<IMFAttributes> attributes;
+    IMFActivate** devices = nullptr;
+    UINT32 count = 0;
+    if (SUCCEEDED(MFCreateAttributes(&attributes, 1)) &&
+        SUCCEEDED(attributes->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+            MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID)) &&
+        SUCCEEDED(MFEnumDeviceSources(attributes.Get(), &devices, &count))) {
+        for (UINT32 i = 0; i < count; ++i) {
+            WCHAR* name = nullptr;
+            WCHAR* link = nullptr;
+            UINT32 nameLength = 0, linkLength = 0;
+            const HRESULT nameHr = devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &nameLength);
+            const HRESULT linkHr = devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
+                &link, &linkLength);
+            if (SUCCEEDED(nameHr) && SUCCEEDED(linkHr) && _wcsicmp(name, L"Fenn Virtual Camera") != 0)
+                result.emplace_back(name, link);
+            if (name) CoTaskMemFree(name);
+            if (link) CoTaskMemFree(link);
+            devices[i]->Release();
+        }
+        CoTaskMemFree(devices);
+    }
+    MFShutdown();
+    if (uninitializeCom) CoUninitialize();
+    return result;
+}
 
 SourceCapture::~SourceCapture() {
     m_stopping.store(true);
@@ -214,7 +256,7 @@ void SourceCapture::RunMediaFoundation() {
     ComPtr<IMFMediaSource> source;
     ComPtr<IMFSourceReader> reader;
     UINT width = 0, height = 0;
-    if (SUCCEEDED(CreateReader(m_kind, m_path, reader, source)) &&
+    if (SUCCEEDED(CreateReader(m_kind, m_path, reader, source, m_webcamDevice)) &&
         SUCCEEDED(ConfigureReader(reader.Get(), width, height))) {
         LONGLONG firstTimestamp = -1;
         auto firstWallTime = std::chrono::steady_clock::now();

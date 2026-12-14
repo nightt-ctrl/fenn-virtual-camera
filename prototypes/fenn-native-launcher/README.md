@@ -10,7 +10,7 @@ Use the Sources panel's **+** button, choose **Image**, and click **Add source**
 
 The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own sources and their visibility settings. At least one scene is kept. Use the Scenes panel's edit button to rename the selected scene. The add and delete buttons create and remove scenes.
 
-The **Sources** panel can add still images, editable text, a webcam, video files, the full desktop, or a selected window. Images and video files are copied into the plugin data folder so the Windows camera service can read them. Video accepts MP4, MOV, WMV, and AVI files supported by Windows Media Foundation and loops when playback ends. Webcam uses the first available Windows camera other than Fenn Virtual Camera. A scene can use up to two live inputs at once. Window capture lists visible windows; keep the selected window open. Live sources are captured while a video app is using Fenn Virtual Camera. Their editor preview is a labeled placeholder; live frames appear in the camera output. Image replacement, source ordering, visibility, and transforms are saved with the scene.
+The **Sources** panel can add still images, editable text, a webcam, video files, the full desktop, or a selected window. Images and video files are copied into the plugin data folder so the Windows camera service can read them. Video accepts MP4, MOV, WMV, and AVI files supported by Windows Media Foundation and loops when playback ends. Pick a physical webcam from the webcam source's device list; Fenn Virtual Camera is excluded to prevent capture recursion. A scene can use up to two live inputs at once. Window capture lists visible windows; keep the selected window open. Press **Start** in Scene preview to see a live composite of visible layers; **Stop** releases the editor preview captures. The camera output reads the selected webcam and scene when a video app opens Fenn Virtual Camera. Image replacement, source ordering, visibility, and transforms are saved with the scene.
 
 ## Build
 
@@ -64,9 +64,9 @@ Saved images load when their source is selected. If a file is missing or unreada
 
 ## Multiple image sources
 
-The editor preview displays the selected source or a labeled placeholder for live inputs. The installed camera engine reads the saved scene and composites still-image, text, video, webcam, desktop, and window sources with their order, visibility, transparency, and transforms. GIF playback is not implemented. Source order is stored top-first.
+The editor preview composites all visible sources and shows live video, webcam, desktop, and window frames after Start. The installed camera engine reads the saved scene and composites still-image, text, video, webcam, desktop, and window sources with their order, visibility, transparency, and transforms. GIF playback is not implemented. Source order is stored top-first.
 
-The scene file now uses version 6. Existing version 1–5 scenes load automatically, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 6. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. The camera engine reads the scene and source fields for still images, text, video, webcams, and screen/window capture.
+The scene file remains version 6. Existing version 1–5 scenes load automatically, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 6. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. Webcam device selection is an optional per-source field, so older scenes continue using the default available webcam until one is selected.
 
 ## Editor layout
 
