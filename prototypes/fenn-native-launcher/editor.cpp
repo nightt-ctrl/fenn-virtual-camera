@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include <windows.h>
+#include <TlHelp32.h>
 #include <shellapi.h>
 #include <winreg.h>
 #include <d3d11.h>
@@ -319,12 +320,38 @@ struct Preview {
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
         if (length == 0 || length >= std::size(executable)) return;
-        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.11.exe";
+        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.12.exe";
         if (!std::filesystem::is_regular_file(host)) {
             camera_setup_message = "Capture helper missing. Reinstall the bundled Fenn plugin.";
             return;
         }
         std::wstring command = L"\"" + host.wstring() + L"\"";
+        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W entry{};
+            entry.dwSize = sizeof(entry);
+            if (Process32FirstW(snapshot, &entry)) {
+                do {
+                    if (_wcsnicmp(entry.szExeFile, L"FennCaptureHost", 15) != 0) continue;
+                    HANDLE oldProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                        FALSE, entry.th32ProcessID);
+                    if (!oldProcess) continue;
+                    wchar_t oldPath[32768]{};
+                    DWORD oldPathLength = static_cast<DWORD>(std::size(oldPath));
+                    if (QueryFullProcessImageNameW(oldProcess, 0, oldPath, &oldPathLength)) {
+                        const auto oldImage = std::filesystem::path(oldPath);
+                        const bool sameDirectory = _wcsicmp(oldImage.parent_path().c_str(), host.parent_path().c_str()) == 0;
+                        const bool sameImage = _wcsicmp(oldImage.c_str(), host.c_str()) == 0;
+                        if (sameDirectory && !sameImage) {
+                            TerminateProcess(oldProcess, ERROR_CANCELLED);
+                            WaitForSingleObject(oldProcess, 1000);
+                        }
+                    }
+                    CloseHandle(oldProcess);
+                } while (Process32NextW(snapshot, &entry));
+            }
+            CloseHandle(snapshot);
+        }
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION process{};
@@ -1394,7 +1421,8 @@ struct Preview {
         const ImVec2 end(origin.x + canvas_width, origin.y + canvas_height);
         auto* draw = ImGui::GetWindowDrawList();
         draw->AddRectFilled(origin, end, IM_COL32(24, 27, 29, 255));
-        for (auto& layer : scene.sources) {
+        for (auto layerIterator = scene.sources.rbegin(); layerIterator != scene.sources.rend(); ++layerIterator) {
+            auto& layer = *layerIterator;
             if (!layer.image_visible || !layer.transform) continue;
             auto* texture = texture_for(layer);
             const auto points = image_corners(*layer.transform);
