@@ -1,16 +1,16 @@
 # Fenn Virtual Camera prototype
 
-Click the **Virtual Camera** tile to open its dashboard inside Fenn. It shows the selected saved scene, total and visible source counts, and image/text counts. **Open Editor** opens the separate Win32/ImGui editor or brings its existing window forward. Closing the editor allows it to be opened again. The editor checks for the Windows camera installation and offers a bundled first-run installer when needed. Windows asks for administrator approval because the camera source must be registered for the Windows camera service.
+Clicking the **Virtual Camera** tile opens the separate Win32/ImGui editor immediately. The dashboard remains available if you close the editor; **Open Editor** brings it back. The editor checks for the Windows camera installation and offers a bundled first-run installer when needed. Windows asks for administrator approval because the camera source must be registered for the Windows camera service.
 
 Scene details refresh when the page opens, or with the header's Refresh action after editing. They are a saved-scene summary, not live camera status. The controller reads the scene file without modifying it, and shows a fallback if saved data cannot be read. It does not poll files or start capture while idle. Small tiles use an icon; wider tiles show the camera label. The manifest requests a 560 x 360 page with scrolling for smaller host layouts. Views use Fenn's theme colors and documented cards, rows, and buttons.
 
 The selected image is uploaded as an immutable RGBA8 D3D11 texture and displayed with the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog.
 
-Use the Sources panel's **+** button, choose **Image**, and click **Add source** to choose a PNG, JPEG, or BMP file. Windows Imaging Component decodes it into RGBA pixels and the editor adds a new image source to the selected scene. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Images are read locally, with a 40-megapixel limit and maximum dimension of 16384 pixels. Each scene holds an ordered list of image sources. Animation, EXIF orientation, and color-profile processing are future work.
+Use the Sources panel's **+** button, choose **Image**, and click **Add source** to choose a PNG, JPEG, or BMP file. The editor copies the image into Fenn's plugin data folder, where the Windows camera service can read it, then decodes it into the editor preview. The image retains its aspect ratio and alpha channel. Failed loads and cancellation preserve the current image. Imported images are limited to 40 megapixels and 16384 pixels per side. Animation, EXIF orientation, and color-profile processing are future work.
 
 The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own sources and their visibility settings. At least one scene is kept. Use the Scenes panel's edit button to rename the selected scene. The add and delete buttons create and remove scenes.
 
-The **Sources** panel has an input selector for images, text, webcams, video files, screen capture, and window capture. **Add source** opens the image picker or creates editable text; capture types are visible but not connected yet. Select a source to preview it or change its visibility. **Replace image** changes an image source's file, the up and down buttons change source order, and the delete button removes a source. The camera setup control installs the Fenn Virtual Camera device. Once installed, choose **Fenn Virtual Camera** in the camera selector of the app that should use it. The camera composites still images and text in saved scenes; other capture types remain future work.
+The **Sources** panel can add still images, editable text, a webcam, video files, the full desktop, or a selected window. Images and video files are copied into the plugin data folder so the Windows camera service can read them. Video accepts MP4, MOV, WMV, and AVI files supported by Windows Media Foundation and loops when playback ends. Webcam uses the first available Windows camera other than Fenn Virtual Camera. A scene can use up to two live inputs at once. Window capture lists visible windows; keep the selected window open. Live sources are captured while a video app is using Fenn Virtual Camera. Their editor preview is a labeled placeholder; live frames appear in the camera output. Image replacement, source ordering, visibility, and transforms are saved with the scene.
 
 ## Build
 
@@ -19,11 +19,11 @@ Build the controller from this folder in an x64 Visual Studio Developer PowerShe
 ```powershell
 New-Item -ItemType Directory -Force build, build/nlohmann | Out-Null
 Invoke-WebRequest https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp -OutFile build/nlohmann/json.hpp
-cl /nologo /std:c++20 /EHsc /W4 /MT /Ibuild /Fobuild/launcher.obj /Febuild/fenn-native-launcher.exe launcher.cpp
+cl /nologo /std:c++20 /EHsc /W4 /MT /Ibuild /Fobuild/launcher.obj /Febuild/fenn-native-launcher.exe launcher.cpp /link user32.lib
 python smoke_test.py build/fenn-native-launcher.exe
 ```
 
-With MinGW-w64, use `g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 -static -Ibuild launcher.cpp -o build/fenn-native-launcher.exe` in place of `cl`. Python is used only for the smoke test.
+With MinGW-w64, use `g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 -static -Ibuild launcher.cpp -o build/fenn-native-launcher.exe -luser32` in place of `cl`. Python is used only for the smoke test.
 
 For the editor, run `./build-editor.ps1`. It uses MinGW-w64 when available and falls back to Visual Studio 2022 C++ Build Tools. The script fetches Dear ImGui v1.92.5, checks its commit ID, builds the editor, and copies its MIT license beside the binary. The reviewed revision is `6d910d5487d11ca567b61c7824b0c78c569d62f0`.
 
@@ -31,7 +31,7 @@ For the editor, run `./build-editor.ps1`. It uses MinGW-w64 when available and f
 
 1. On the developer PC, build the controller and editor, then run `package-plugin.ps1`.
 2. Copy the generated `dist/fenn-native-launcher-check` folder into `%APPDATA%\Fenn\plugins` on each Windows 11 x64 PC with Fenn. The folder contains the plugin, camera engine, fonts, and first-run installer.
-3. Enable Plugin dev mode in Fenn settings, add the **Virtual Camera** tile if needed, and click it to open the dashboard. Use **Open Editor** to launch or focus the native editor. On first install, choose **Install camera** and approve the Windows prompt. Reopen the page or press its Refresh header action after scene edits. The plugin id remains `fenn-native-launcher-check`, preserving its existing placement and scene-data directory.
+3. Enable Plugin dev mode in Fenn settings, add the **Virtual Camera** tile if needed, and click it to open the editor. On first install, choose **Install camera** and approve the Windows prompt. The dashboard's **Open Editor** button reopens the editor after you close it. The plugin id remains `fenn-native-launcher-check`, preserving its existing placement and scene-data directory.
 
 The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/manifest), [views reference](https://fenn.click/docs/views), and [message reference](https://fenn.click/docs/messages).
 
@@ -64,15 +64,15 @@ Saved images load when their source is selected. If a file is missing or unreada
 
 ## Multiple image sources
 
-The editor preview displays the selected source. The installed camera engine reads the saved scene and composites still-image and text sources with their order, visibility, transparency, and transforms. Webcam, video, GIF, screen, and window capture sources are not connected yet. Source order is stored top-first.
+The editor preview displays the selected source or a labeled placeholder for live inputs. The installed camera engine reads the saved scene and composites still-image, text, video, webcam, desktop, and window sources with their order, visibility, transparency, and transforms. GIF playback is not implemented. Source order is stored top-first.
 
-The scene file now uses version 5. Existing version 1 single-image scenes load automatically as scenes with zero or one source, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 5. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. The current camera engine reads the scene and source fields needed for image and text composition.
+The scene file now uses version 6. Existing version 1–5 scenes load automatically, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 6. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. The camera engine reads the scene and source fields for still images, text, video, webcams, and screen/window capture.
 
 ## Editor layout
 
 The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected source's controls: a thumbnail and replacement action for images, or content, font size, and color for text, plus visibility and transforms for either type. Hover the toolbar icons for their action names.
 
-The camera setup control registers the virtual camera on Windows. Position, size, rotation, and opacity edit the selected source on the editor's 1920 x 1080 canvas. The engine applies these transforms to saved image and text sources in its camera output.
+The camera setup control registers the virtual camera on Windows. Position, size, rotation, and opacity edit the selected source on the editor's 1920 x 1080 canvas. The engine applies these transforms to all saved source types in its camera output.
 
 The design review used [unslop by Damir Sokolovsky](https://heydamir.design/unslop), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -96,7 +96,7 @@ Verified rotation on Windows: scrubbing to 45 degrees rotated the preview and ha
 
 New images and images from older scene files initially fit and center on the canvas. **Reset transform** restores this fit, zero rotation, and full opacity. Replacing a file preserves the source's existing transform. Missing images retain saved transforms so a replacement can restore their placement.
 
-Version 5 stores a source type, optional transform, and image or text settings per source. Version 1, 2, 3, and 4 files remain readable; pre-rotation versions default to zero rotation. Invalid angles pause autosave to preserve the original file. Edits autosave after a short debounce and pending changes flush when the editor closes. The camera engine consumes this version 5 format for still-image and text composition.
+Version 6 stores each source type, its file path or capture target, optional transform, and image or text settings. Version 1–5 files remain readable; older transforms default to zero rotation. Invalid values pause autosave to preserve the original file. Edits autosave after a short debounce and pending changes flush when the editor closes.
 
 Run the geometry regression test from this directory with `g++ -std=c++20 transform_test.cpp -o build/transform-test.exe`, then run `build/transform-test.exe`.
 
@@ -108,7 +108,7 @@ Choose **Text** in the Sources + menu. The Properties sidebar provides multiline
 
 Text supports the existing source ordering, visibility, scene selection, position, size, rotation, opacity, and preview movement/resize handles. The preview still displays one selected source. Text edits retain the source's position, rotation, opacity, and scaling; content and font-size changes update its natural width/height. Reset transform restores the text's native size, centers it, resets rotation, and restores full opacity. Text color alpha multiplies with source opacity.
 
-Edits render after a short debounce; pending text edits render and save on close or source/scene changes. Version 5 stores the text and style without an image path or raw pixels. Earlier scene versions migrate as image sources. Invalid saved text settings preserve the original scene file and pause autosave.
+Edits render after a short debounce; pending text edits render and save on close or source/scene changes. Version 6 stores the text and style without an image path or raw pixels. Earlier scene versions migrate as image sources. Invalid saved text settings preserve the original scene file and pause autosave.
 
 Text is limited to 4096 UTF-8 bytes. Lines wrap at 1912 pixels; rendered textures must fit 4096 pixels per side and eight megapixels. Reduce the size or line count if an inline rendering error appears. Empty text remains an editable, transparent source. Font selection, rich text, and alignment controls are future work.
 

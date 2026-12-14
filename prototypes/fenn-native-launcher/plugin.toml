@@ -1,9 +1,9 @@
 id = "fenn-native-launcher-check"
 name = "Virtual Camera"
-description = "Manage your camera scene and open the native editor."
+description = "Build scenes with images, video, webcam, desktop capture, and text."
 icon = "video-camera"
 size = "wide"
-run = ["bin/fenn-native-launcher.exe"]
+run = ["bin/fenn-native-launcher-0.0.10.exe"]
 mode = "live"
-version = "0.0.6"
+version = "0.0.10"
 page_size = [560, 360]

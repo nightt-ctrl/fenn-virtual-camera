@@ -15,6 +15,7 @@ $required = @(
     (Join-Path $plugin 'build\fonts\Inter-Regular.ttf'),
     (Join-Path $plugin 'camera-engine\install-camera.ps1'),
     (Join-Path $plugin 'camera-engine\remove-camera.ps1'),
+    (Join-Path $plugin 'camera-engine\FennCaptureHost.exe'),
     (Join-Path $plugin 'camera-engine\package\FennCameraEngine.exe'),
     (Join-Path $plugin 'camera-engine\package\VirtualCameraMediaSource.dll')
 )
@@ -25,13 +26,18 @@ foreach ($file in $required) {
 }
 
 New-Item -ItemType Directory -Force -Path $bin, $cameraPackage | Out-Null
+Remove-Item -LiteralPath (Join-Path $bin 'fenn-native-launcher.exe') -Force -ErrorAction SilentlyContinue
+Get-ChildItem -LiteralPath $bin -Filter 'fenn-native-launcher-0.0.*.exe' -ErrorAction SilentlyContinue |
+    Remove-Item -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'plugin.toml') -Destination $OutputDirectory -Force
-Copy-Item -LiteralPath (Join-Path $plugin 'build\fenn-native-launcher.exe'),
-    (Join-Path $plugin 'build\fenn-editor-check.exe'),
-    (Join-Path $plugin 'build\IMGUI-LICENSE.txt') -Destination $bin -Force
+Copy-Item -LiteralPath (Join-Path $plugin 'build\fenn-native-launcher.exe') -Destination (Join-Path $bin 'fenn-native-launcher-0.0.10.exe') -Force
+Copy-Item -LiteralPath (Join-Path $plugin 'build\fenn-editor-check.exe') -Destination (Join-Path $bin 'fenn-editor-0.0.10.exe') -Force
+Copy-Item -LiteralPath (Join-Path $plugin 'build\IMGUI-LICENSE.txt'),
+    (Join-Path $plugin 'build\fonts') -Destination $bin -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'build\fonts') -Destination $bin -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'camera-engine\install-camera.ps1'),
     (Join-Path $plugin 'camera-engine\remove-camera.ps1') -Destination $camera -Force
+Copy-Item -LiteralPath (Join-Path $plugin 'camera-engine\FennCaptureHost.exe') -Destination (Join-Path $camera 'FennCaptureHost-0.0.10.exe') -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'camera-engine\package\FennCameraEngine.exe'),
     (Join-Path $plugin 'camera-engine\package\VirtualCameraMediaSource.dll') -Destination $cameraPackage -Force
 

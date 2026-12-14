@@ -10,7 +10,7 @@ using nlohmann::json;
 
 struct SceneSummary {
     std::string name = "Scene 1";
-    size_t sources = 0, visible = 0, images = 0, texts = 0;
+    size_t sources = 0, visible = 0, images = 0, texts = 0, live = 0;
     bool available = true;
 };
 
@@ -35,7 +35,7 @@ SceneSummary read_summary()
         const auto saved = json::parse(std::ifstream(path));
         if (!saved.at("version").is_number_integer()) throw std::runtime_error("Invalid scene version.");
         const int version = saved.at("version").get<int>();
-        if (version < 1 || version > 5) throw std::runtime_error("Unsupported scene version.");
+        if (version < 1 || version > 6) throw std::runtime_error("Unsupported scene version.");
         const auto& scenes = saved.at("scenes");
         const auto selected = saved.at("selected_scene").get<size_t>();
         if (!scenes.is_array() || selected >= scenes.size()) throw std::runtime_error("Invalid scene selection.");
@@ -55,9 +55,10 @@ SceneSummary read_summary()
             summary.sources = sources.size();
             for (const auto& source : sources) {
                 summary.visible += source.at("visible").get<bool>() ? 1 : 0;
-                const auto type = version == 5 ? source.at("type").get<std::string>() : "image";
+                const auto type = version >= 5 ? source.at("type").get<std::string>() : "image";
                 if (type == "text") ++summary.texts;
                 else if (type == "image") ++summary.images;
+                else if (type == "video" || type == "webcam" || type == "screen" || type == "window") ++summary.live;
                 else throw std::runtime_error("Unknown source type.");
             }
         }
@@ -100,8 +101,9 @@ void draw_dashboard(const SceneSummary& summary, const std::string& launch_error
                                std::to_string(summary.visible) + " visible", "small", "dim"));
         if (summary.sources) details.push_back(text(
             count_label(summary.images, "image", "images") + "  /  " +
-            count_label(summary.texts, "text source", "text sources"), "small", "dim"));
-        else details.push_back(text("Add an image or text in the editor to get started.", "small", "dim"));
+            count_label(summary.texts, "text source", "text sources") + "  /  " +
+            count_label(summary.live, "live input", "live inputs"), "small", "dim"));
+        else details.push_back(text("Add sources in the editor to build a camera scene.", "small", "dim"));
     } else {
         auto warning = text("Open the editor to review your saved scenes.", "small", "dim");
         warning["wrap"] = true;
@@ -114,7 +116,7 @@ void draw_dashboard(const SceneSummary& summary, const std::string& launch_error
         {{"type", "card"}, {"padding", 12}, {"gap", 5}, {"children", details}},
         {{"type", "button"}, {"id", "open_editor"}, {"label", "Open Editor"},
          {"icon", "arrow-square-out"}, {"primary", true}, {"width", 0}},
-        text("Camera output is not available yet.", "small", "dim"),
+        text("Choose Fenn Virtual Camera in the camera selector of your video app.", "small", "dim"),
     });
     if (!launch_error.empty()) {
         auto error = text(launch_error, "small", "red");
@@ -146,7 +148,7 @@ bool open_editor(HANDLE& editor)
     if (editor) return true;
     wchar_t module[32768]{};
     const auto length = GetModuleFileNameW(nullptr, module, 32768);
-    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-check.exe";
+    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-0.0.10.exe";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -178,7 +180,10 @@ int main()
                 launch_error = open_editor(editor) ? "" : "Could not open the editor. Please try again.";
                 draw_dashboard(read_summary(), launch_error, tile_size);
             } else if (matches(message, "id", "refresh")) draw_dashboard(read_summary(), launch_error, tile_size);
-        } else if (matches(message, "type", "hello") || matches(message, "type", "page_open")) {
+        } else if (matches(message, "type", "hello")) {
+            draw_dashboard(read_summary(), launch_error, tile_size);
+        } else if (matches(message, "type", "page_open")) {
+            launch_error = open_editor(editor) ? "" : "Could not open the editor. Please try again.";
             draw_dashboard(read_summary(), launch_error, tile_size);
         } else if (matches(message, "type", "layout") && matches(message, "target", "tile")) {
             if (matches(message, "size", "small") || matches(message, "size", "wide") || matches(message, "size", "large")) {

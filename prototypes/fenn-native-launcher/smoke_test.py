@@ -49,24 +49,27 @@ with tempfile.TemporaryDirectory() as directory:
         {"type": "shutdown"}, {"type": "event", "id": "open_editor", "kind": "click"},
     ], malformed=True)
     assert ignored == startup
-    for version in range(1, 6):
+    for version in range(1, 7):
         scene = {"name": "Desk setup", "selected_source": 0}
         if version == 1:
             scene.update(image_path="private-image-path.png", visible=False)
             expected = "1 source  /  0 visible"
         else:
             scene["sources"] = [{"visible": True}, {"visible": False}, {"visible": True}]
-            if version == 5:
-                for source, kind in zip(scene["sources"], ["image", "text", "image"]):
+            if version >= 5:
+                kinds = ["image", "text", "image"] if version == 5 else ["image", "text", "video"]
+                for source, kind in zip(scene["sources"], kinds):
                     source["type"] = kind
             expected = "3 sources  /  2 visible"
         scene_file.write_text(json.dumps({"version": version, "selected_scene": 0, "scenes": [scene]}), encoding="utf-8")
         messages = run([{"type": "page_open"}, {"type": "event", "id": "refresh", "kind": "click"}])
-        assert [message["type"] for message in messages] == ["tile", "page"] * 3
-        for message in messages[1::2]:
+        page_messages = [message for message in messages if message["type"] == "page"]
+        assert len(page_messages) == 2
+        for message in page_messages:
             content = list(strings(message["view"]))
             assert "Desk setup" in content and expected in content
-            if version == 5: assert "2 images  /  1 text source" in content
+            if version == 5: assert "2 images  /  1 text source  /  0 live inputs" in content
+            if version == 6: assert "1 image  /  1 text source  /  1 live input" in content
             assert "private-image-path" not in json.dumps(message)
     small = run([{"type": "layout", "target": "tile", "size": "small"}])
     assert small[2]["view"]["type"] == "icon"

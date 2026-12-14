@@ -20,6 +20,7 @@
 #include <set>
 #include <optional>
 #include <vector>
+#include <utility>
 #include "imgui.h"
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
@@ -50,7 +51,7 @@ bool camera_is_installed()
     return value_result == ERROR_SUCCESS && dll_path[0] != L'\0' && GetFileAttributesW(dll_path) != INVALID_FILE_ATTRIBUTES;
 }
 
-HANDLE begin_camera_install()
+HANDLE begin_camera_install(const std::filesystem::path& sceneDirectory)
 {
     wchar_t executable[32768]{};
     const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
@@ -60,7 +61,8 @@ HANDLE begin_camera_install()
         SetLastError(ERROR_FILE_NOT_FOUND);
         return nullptr;
     }
-    const auto parameters = L"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script.wstring() + L"\"";
+    const auto parameters = L"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script.wstring() +
+        L"\" -SceneDirectory \"" + sceneDirectory.wstring() + L"\"";
     SHELLEXECUTEINFOW launch{};
     launch.cbSize = sizeof(launch);
     launch.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -177,7 +179,15 @@ std::string new_source_id()
     wchar_t text[40]{};
     StringFromGUID2(guid, text, 40);
     const std::wstring wide(text);
-    return std::string(wide.begin(), wide.end());
+    const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
+        static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    if (bytes <= 0) throw std::runtime_error("Could not create a source identifier.");
+    std::string result(static_cast<size_t>(bytes), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
+            static_cast<int>(wide.size()), result.data(), bytes, nullptr, nullptr) != bytes) {
+        throw std::runtime_error("Could not create a source identifier.");
+    }
+    return result;
 }
 
 std::string text_source_name(const std::string& content)
@@ -186,8 +196,53 @@ std::string text_source_name(const std::string& content)
     return line.empty() ? "Text (empty)" : "Text: " + line;
 }
 
+std::string wide_to_utf8(const std::wstring& value)
+{
+    if (value.empty()) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+        static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return {};
+    std::string result(size, '\0');
+    WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
+        static_cast<int>(value.size()), result.data(), size, nullptr, nullptr);
+    return result;
+}
+
+std::wstring utf8_to_wide(const std::string& value)
+{
+    if (value.empty()) return {};
+    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+        static_cast<int>(value.size()), nullptr, 0);
+    if (size <= 0) return {};
+    std::wstring result(size, L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+        static_cast<int>(value.size()), result.data(), size);
+    return result;
+}
+
+struct WindowChoice { std::wstring title; std::string utf8_title; };
+
+BOOL CALLBACK enumerate_windows(HWND hwnd, LPARAM parameter)
+{
+    if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER)) return TRUE;
+    wchar_t class_name[128]{};
+    GetClassNameW(hwnd, class_name, static_cast<int>(std::size(class_name)));
+    if (wcscmp(class_name, L"FennEditorPrototype") == 0) return TRUE;
+    const int length = GetWindowTextLengthW(hwnd);
+    if (length <= 0 || length > 512) return TRUE;
+    std::wstring title(static_cast<size_t>(length) + 1, L'\0');
+    const int written = GetWindowTextW(hwnd, title.data(), length + 1);
+    if (written <= 0) return TRUE;
+    title.resize(written);
+    auto* windows = reinterpret_cast<std::vector<WindowChoice>*>(parameter);
+    windows->push_back({title, wide_to_utf8(title)});
+    return TRUE;
+}
+
 struct EditorSource {
     std::string id;
+    std::string type = "image";
+    std::string window_title;
     ComPtr<ID3D11ShaderResourceView> image;
     UINT image_width = 0;
     UINT image_height = 0;
@@ -232,6 +287,43 @@ struct Preview {
     HANDLE camera_install_process = nullptr;
     bool camera_installed = camera_is_installed();
     std::string camera_setup_message;
+    bool window_picker_requested = false;
+    std::vector<WindowChoice> window_choices;
+
+    void ensure_capture_host()
+    {
+        if (selected_scene >= scenes.size()) return;
+        const auto& current = scenes[selected_scene];
+        const bool hasLiveSource = std::any_of(current.sources.begin(), current.sources.end(), [](const auto& source) {
+            return source.image_visible && (source.type == "video" || source.type == "webcam" ||
+                source.type == "screen" || source.type == "window");
+        });
+        if (!hasLiveSource) return;
+        wchar_t executable[32768]{};
+        const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
+        if (length == 0 || length >= std::size(executable)) return;
+        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.10.exe";
+        if (!std::filesystem::is_regular_file(host)) {
+            camera_setup_message = "Capture helper missing. Reinstall the bundled Fenn plugin.";
+            return;
+        }
+        std::wstring command = L"\"" + host.wstring() + L"\"";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        const DWORD flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        BOOL started = CreateProcessW(host.c_str(), command.data(), nullptr, nullptr, FALSE,
+            flags | CREATE_BREAKAWAY_FROM_JOB, nullptr, nullptr, &startup, &process);
+        if (!started) started = CreateProcessW(host.c_str(), command.data(), nullptr, nullptr, FALSE,
+            flags, nullptr, nullptr, &startup, &process);
+        if (started) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            camera_setup_message.clear();
+        } else {
+            camera_setup_message = "Could not start the live capture helper.";
+        }
+    }
 
     void update_camera_setup()
     {
@@ -291,7 +383,7 @@ struct Preview {
             const auto document = nlohmann::json::parse(input);
             if ((document.at("version") != 1 && document.at("version") != 2 &&
                  document.at("version") != 3 && document.at("version") != 4 &&
-                 document.at("version") != 5) || !document.at("scenes").is_array() ||
+                 document.at("version") != 5 && document.at("version") != 6) || !document.at("scenes").is_array() ||
                 document.at("scenes").empty()) {
                 throw std::runtime_error("Unsupported scene file.");
             }
@@ -327,9 +419,12 @@ struct Preview {
                         throw std::runtime_error("Invalid source identifier.");
                     }
                     source.image_visible = entry.at("visible").get<bool>();
-                    if (document.at("version") == 5) {
+                    if (document.at("version") == 5 || document.at("version") == 6) {
                         const auto type = entry.at("type").get<std::string>();
-                        if (type != "image" && type != "text") throw std::runtime_error("Invalid source type.");
+                        if (type != "image" && type != "text" && type != "video" &&
+                            type != "webcam" && type != "screen" && type != "window")
+                            throw std::runtime_error("Invalid source type.");
+                        source.type = type;
                         source.is_text = type == "text";
                     }
                     if (source.is_text) {
@@ -342,18 +437,40 @@ struct Preview {
                         text_to_wide(source.text.content);
                         if (!valid_text_style(source.text)) throw std::runtime_error("Invalid text style.");
                         source.image_name = text_source_name(source.text.content);
-                    } else {
-                        const auto path = entry.at("image_path").get<std::string>();
-                        source.image_path = std::filesystem::path(std::u8string(path.begin(), path.end()));
-                        if (path.empty() || !source.image_path.is_absolute() ||
-                            path.find('\0') != std::string::npos) {
-                            throw std::runtime_error("Invalid image path.");
+                    } else if (source.type == "image" || source.type == "video") {
+                        const auto field = source.type == "video" ? "file_path" : "image_path";
+                        const auto path = entry.at(field).get<std::string>();
+                        source.image_path = std::filesystem::path(utf8_to_wide(path));
+                        if (path.empty() || !source.image_path.is_absolute() || path.find('\0') != std::string::npos) {
+                            throw std::runtime_error("Invalid source file path.");
                         }
                         const auto name = source.image_path.filename().u8string();
                         source.image_name.assign(name.begin(), name.end());
+                        if (source.type == "video") {
+                            source.image_width = 640;
+                            source.image_height = 360;
+                            if (!source.transform) source.transform = fit_image_to_canvas(640, 360);
+                        }
+                    } else if (source.type == "window") {
+                        source.window_title = entry.at("window_title").get<std::string>();
+                        if (source.window_title.empty() || source.window_title.size() > 512 ||
+                            source.window_title.find('\0') != std::string::npos || utf8_to_wide(source.window_title).empty())
+                            throw std::runtime_error("Invalid window title.");
+                        source.image_name = "Window: " + source.window_title;
+                        source.image_width = 640;
+                        source.image_height = 360;
+                        if (!source.transform) source.transform = fit_image_to_canvas(640, 360);
+                    } else if (source.type == "webcam" || source.type == "screen") {
+                        source.image_name = source.type == "webcam" ? "Webcam (default)" : "Screen capture";
+                        source.image_width = 1920;
+                        source.image_height = 1080;
+                        if (!source.transform) source.transform = fit_image_to_canvas(source.image_width, source.image_height);
+                    } else {
+                        const auto path = entry.at("image_path").get<std::string>();
+                        source.image_path = std::filesystem::path(utf8_to_wide(path));
+                        if (path.empty() || !source.image_path.is_absolute()) throw std::runtime_error("Invalid image path.");
                     }
-                    if ((document.at("version") == 3 || document.at("version") == 4 ||
-                         document.at("version") == 5) && !entry.at("transform").is_null()) {
+                    if ((document.at("version") >= 3) && !entry.at("transform").is_null()) {
                         const auto& saved = entry.at("transform");
                         ImageTransform transform;
                         int* fields[] = {&transform.x, &transform.y, &transform.width, &transform.height};
@@ -373,7 +490,7 @@ struct Preview {
                             *fields[index] = static_cast<int>(number);
                         }
                         transform.opacity = saved.at("opacity").get<float>();
-                        if (document.at("version") == 4 || document.at("version") == 5)
+                        if (document.at("version") >= 4)
                             transform.rotation = saved.at("rotation").get<float>();
                         if (!valid_transform(transform)) {
                             throw std::runtime_error("Invalid source transform.");
@@ -413,7 +530,6 @@ struct Preview {
             for (const auto& scene : scenes) {
                 nlohmann::json sources = nlohmann::json::array();
                 for (const auto& source : scene.sources) {
-                    const auto path = source.image_path.u8string();
                     nlohmann::json transform = nullptr;
                     if (source.transform) {
                         const auto& value = *source.transform;
@@ -422,13 +538,21 @@ struct Preview {
                     }
                     nlohmann::json entry = {
                         {"id", source.id}, {"visible", source.image_visible},
-                        {"type", source.is_text ? "text" : "image"},
+                        {"type", source.type},
                         {"transform", transform},
                     };
                     if (source.is_text) {
                         entry["text"] = {{"content", source.text.content}, {"font_size", source.text.font_size},
                                          {"color", source.text.color}};
-                    } else entry["image_path"] = std::string(path.begin(), path.end());
+                    } else if (source.type == "video") {
+                        const auto utf8_path = wide_to_utf8(source.image_path.wstring());
+                        entry["file_path"] = utf8_path;
+                    } else if (source.type == "window") {
+                        entry["window_title"] = source.window_title;
+                    } else if (source.type == "image") {
+                        const auto utf8_path = wide_to_utf8(source.image_path.wstring());
+                        entry["image_path"] = utf8_path;
+                    }
                     sources.push_back(std::move(entry));
                 }
                 items.push_back({
@@ -437,7 +561,7 @@ struct Preview {
                 });
             }
             const nlohmann::json document = {
-                {"version", 5}, {"selected_scene", selected_scene},
+                {"version", 6}, {"selected_scene", selected_scene},
                 {"next_scene_number", next_scene_number}, {"scenes", items},
             };
             const auto serialized = document.dump(2);
@@ -487,6 +611,7 @@ struct Preview {
         create_target();
 
         load_scenes();
+        ensure_capture_host();
     }
 
     void upload_image(EditorSource& source, UINT width, UINT height, const void* pixels)
@@ -548,17 +673,120 @@ struct Preview {
         if (source.is_text) {
             if ((source.text_dirty && std::chrono::steady_clock::now() >= source.text_render_due) ||
                 (!source.image && source.image_error.empty() && !source.text_dirty)) load_text(source);
-        } else if (!source.image && source.image_error.empty()) {
+        } else if (source.type == "image" && !source.image && source.image_error.empty()) {
             const bool visible = source.image_visible;
             load_image(source, source.image_path);
             source.image_visible = visible;
         }
     }
 
+    void add_live_source(const std::string& type, const std::string& name,
+                         const std::string& windowTitle = {})
+    {
+        const auto& current = scenes[selected_scene];
+        const auto liveSources = std::count_if(current.sources.begin(), current.sources.end(), [](const auto& item) {
+            return item.type == "video" || item.type == "webcam" || item.type == "screen" || item.type == "window";
+        });
+        if (liveSources >= 2) {
+            scenes[selected_scene].source_error = "A scene can use up to two live inputs at once.";
+            return;
+        }
+        EditorSource source;
+        source.id = new_source_id();
+        source.type = type;
+        source.image_name = name;
+        source.window_title = windowTitle;
+        source.image_width = 1920;
+        source.image_height = 1080;
+        if (type == "window" || type == "video") {
+            source.image_width = 640;
+            source.image_height = 360;
+        }
+        source.transform = fit_image_to_canvas(source.image_width, source.image_height);
+        auto& scene = scenes[selected_scene];
+        scene.sources.push_back(std::move(source));
+        scene.selected_source = scene.sources.size() - 1;
+        scene.source_error.clear();
+        scene.source_message.clear();
+        save_requested = true;
+        ensure_capture_host();
+    }
+
+    void open_video(HWND window, bool replace = false)
+    {
+        auto& scene = scenes[selected_scene];
+        if (!replace) {
+            const auto liveSources = std::count_if(scene.sources.begin(), scene.sources.end(), [](const auto& item) {
+                return item.type == "video" || item.type == "webcam" || item.type == "screen" || item.type == "window";
+            });
+            if (liveSources >= 2) {
+                scene.source_error = "A scene can use up to two live inputs at once.";
+                return;
+            }
+        }
+        wchar_t filename[32768]{};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = window;
+        dialog.lpstrFilter = L"Video files (MP4, MOV, WMV, AVI)\0*.mp4;*.mov;*.wmv;*.avi\0All files\0*.*\0\0";
+        dialog.lpstrFile = filename;
+        dialog.nMaxFile = static_cast<DWORD>(std::size(filename));
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&dialog)) {
+            if (CommDlgExtendedError()) scene.source_error = "The video picker could not open. Try again.";
+            return;
+        }
+        EditorSource source;
+        source.id = replace ? scene.sources[scene.selected_source].id : new_source_id();
+        source.type = "video";
+        source.image_path = stage_media_file(filename, source.id);
+        if (source.image_path.empty()) {
+            scene.source_error = "Could not copy the video into Fenn's camera media folder.";
+            return;
+        }
+        source.image_width = 640;
+        source.image_height = 360;
+        const auto filename_utf8 = wide_to_utf8(std::filesystem::path(filename).filename().wstring());
+        source.image_name = "Video: " + filename_utf8;
+        source.transform = replace && scene.sources[scene.selected_source].transform
+            ? scene.sources[scene.selected_source].transform : std::optional<ImageTransform>(fit_image_to_canvas(640, 360));
+        if (replace) scene.sources[scene.selected_source] = std::move(source);
+        else {
+            scene.sources.push_back(std::move(source));
+            scene.selected_source = scene.sources.size() - 1;
+        }
+        scene.source_error.clear();
+        save_requested = true;
+        ensure_capture_host();
+    }
+
+    void open_window_picker()
+    {
+        window_choices.clear();
+        EnumWindows(enumerate_windows, reinterpret_cast<LPARAM>(&window_choices));
+        std::sort(window_choices.begin(), window_choices.end(), [](const auto& left, const auto& right) {
+            return left.utf8_title < right.utf8_title;
+        });
+        window_picker_requested = true;
+    }
+
+    std::filesystem::path stage_media_file(const std::filesystem::path& selected, const std::string& id)
+    {
+        (void)id;
+        std::error_code ec;
+        const auto mediaDirectory = scenes_file.parent_path() / L"media";
+        std::filesystem::create_directories(mediaDirectory, ec);
+        if (ec) return {};
+        const auto destination = mediaDirectory / (utf8_to_wide(new_source_id()) + selected.extension().wstring());
+        if (!CopyFileW(selected.c_str(), destination.c_str(), TRUE)) return {};
+        return destination;
+    }
+
     void add_text()
     {
         EditorSource source;
         source.id = new_source_id();
+        source.type = "text";
         source.is_text = true;
         source.image_name = text_source_name(source.text.content);
         load_text(source);
@@ -592,7 +820,13 @@ struct Preview {
         if (replace) {
             candidate.transform = scene.sources[scene.selected_source].transform;
         }
-        if (load_image(candidate, filename)) {
+        const auto stagedPath = stage_media_file(filename, candidate.id);
+        if (stagedPath.empty()) {
+            scene.source_error = "Could not copy the image into Fenn's camera media folder.";
+            return;
+        }
+        if (load_image(candidate, stagedPath)) {
+            candidate.image_name = wide_to_utf8(std::filesystem::path(filename).filename().wstring());
             if (replace) {
                 scene.sources[scene.selected_source] = std::move(candidate);
             } else {
@@ -603,6 +837,8 @@ struct Preview {
             save_requested = true;
         } else {
             scene.source_error = candidate.image_error;
+            std::error_code ec;
+            std::filesystem::remove(stagedPath, ec);
         }
     }
 
@@ -666,6 +902,7 @@ struct Preview {
         selected_scene = index;
         std::snprintf(rename_buffer, sizeof(rename_buffer), "%s", scenes[index].name.c_str());
         save_requested = true;
+        ensure_capture_host();
     }
 
     void draw_scenes()
@@ -735,6 +972,7 @@ struct Preview {
                 std::min(scene.selected_source, scene.sources.size() - 1);
             scene.source_error.clear();
             save_requested = true;
+            ensure_capture_host();
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
@@ -764,10 +1002,37 @@ struct Preview {
                     scene.source_message.clear();
                 } else if (scene.selected_input == 1) {
                     add_text();
+                } else if (scene.selected_input == 2) {
+                    add_live_source("webcam", "Webcam (default)");
+                } else if (scene.selected_input == 3) {
+                    open_video(window);
+                } else if (scene.selected_input == 4) {
+                    add_live_source("screen", "Screen capture");
                 } else {
-                    scene.source_message = std::string(types[scene.selected_input]) + " input is not connected yet.";
+                    ImGui::OpenPopup("Choose window to capture");
+                    open_window_picker();
                 }
             }
+            ImGui::EndPopup();
+        }
+        if (window_picker_requested) {
+            ImGui::OpenPopup("Choose window to capture");
+            window_picker_requested = false;
+        }
+        if (ImGui::BeginPopupModal("Choose window to capture", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextWrapped("Choose a visible window. Keep the window open while the camera uses it.");
+            ImGui::BeginChild("Capture window list", ImVec2(420 * ui_scale, 260 * ui_scale), ImGuiChildFlags_Borders);
+            if (window_choices.empty()) ImGui::TextDisabled("No visible windows were found.");
+            for (const auto& choice : window_choices) {
+                if (ImGui::Selectable(choice.utf8_title.c_str())) {
+                    add_live_source("window", "Window: " + choice.utf8_title, choice.utf8_title);
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::EndChild();
+            if (ImGui::Button("Refresh windows")) open_window_picker();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         ImGui::Spacing();
@@ -791,6 +1056,7 @@ struct Preview {
             if (tool_button("Visibility", Tool::Eye, source.image_visible ? "Hide source" : "Show source")) {
                 source.image_visible = !source.image_visible;
                 save_requested = true;
+                ensure_capture_host();
             }
             ImGui::PopStyleColor();
             ImGui::PopID();
@@ -849,7 +1115,7 @@ struct Preview {
                 source.text_render_due = std::chrono::steady_clock::now() + std::chrono::milliseconds(120);
                 request_transform_save();
             }
-        } else {
+        } else if (source.type == "image") {
             ImGui::TextWrapped("%s", source.image_name.c_str());
             ImGui::Spacing();
             if (source.image) {
@@ -862,6 +1128,28 @@ struct Preview {
             ImGui::Spacing();
             if (ImGui::Button("Replace image", ImVec2(-1, 0))) {
                 open_image(window, true);
+            }
+        } else {
+            ImGui::TextWrapped("%s", source.image_name.c_str());
+            ImGui::Spacing();
+            if (source.type == "video") {
+                ImGui::TextWrapped("Video file: %s", wide_to_utf8(source.image_path.wstring()).c_str());
+                if (ImGui::Button("Replace video", ImVec2(-1, 0))) open_video(window, true);
+                ImGui::TextDisabled("Playback starts when a video app opens Fenn Virtual Camera and loops at the end.");
+            } else if (source.type == "webcam") {
+                ImGui::TextWrapped("Uses the first available Windows webcam.");
+                ImGui::TextDisabled("Camera privacy permission must be enabled in Windows Settings.");
+            } else if (source.type == "screen") {
+                ImGui::TextWrapped("Captures the full virtual desktop.");
+            } else if (source.type == "window") {
+                char title[513]{};
+                std::copy(source.window_title.begin(), source.window_title.end(), title);
+                if (ImGui::InputText("Window title", title, sizeof(title))) {
+                    source.window_title = title;
+                    source.image_name = "Window: " + source.window_title;
+                    save_requested = true;
+                }
+                ImGui::TextDisabled("The selected window must remain open and visible to Windows.");
             }
         }
         if (ImGui::Checkbox("Visible in scene", &source.image_visible)) {
@@ -917,7 +1205,7 @@ struct Preview {
             changed = true;
         }
         ImGui::Spacing();
-        ImGui::BeginDisabled(!source.image);
+        ImGui::BeginDisabled(!source.image && source.type == "image");
         if (ImGui::Button("Reset transform", ImVec2(-1, 0))) {
             if (source.is_text) {
                 transform = ImageTransform{};
@@ -1044,6 +1332,19 @@ struct Preview {
                     ImGui::GetColorU32(ImGuiCol_NavCursor), 2 * ui_scale);
             }
             draw->PopClipRect();
+        } else if (source.type != "image" && source.image_visible && source.transform) {
+            const auto corners = image_corners(*source.transform);
+            const ImVec2 top_left(origin.x + corners[0].x * scale, origin.y + corners[0].y * scale);
+            const ImVec2 bottom_right(origin.x + corners[3].x * scale, origin.y + corners[3].y * scale);
+            draw->AddRectFilled(top_left, bottom_right, IM_COL32(44, 53, 57, 255), 6 * ui_scale);
+            draw->AddRect(top_left, bottom_right, IM_COL32(112, 154, 142, 255), 6 * ui_scale);
+            const char* kind = source.type == "video" ? "VIDEO" : source.type == "webcam" ? "WEBCAM" :
+                source.type == "screen" ? "SCREEN" : "WINDOW";
+            const auto label = std::string(kind) + "  |  " + source.image_name;
+            const ImVec2 text_size = ImGui::CalcTextSize(label.c_str());
+            draw->AddText(ImVec2(top_left.x + (bottom_right.x - top_left.x - text_size.x) * 0.5f,
+                top_left.y + (bottom_right.y - top_left.y - text_size.y) * 0.5f),
+                IM_COL32(225, 233, 230, 255), label.c_str());
         } else {
             ImGui::TextDisabled(source.image_visible ? "Source unavailable" : "Source hidden");
         }
@@ -1098,7 +1399,7 @@ struct Preview {
             ImGui::TextDisabled("Setup needed");
             ImGui::SameLine(0, 20 * ui_scale);
             if (ImGui::Button("Install camera", ImVec2(160 * ui_scale, 36 * ui_scale))) {
-                camera_install_process = begin_camera_install();
+                camera_install_process = begin_camera_install(scenes_file.parent_path());
                 if (camera_install_process) {
                     camera_setup_message = "Approve the Windows prompt to install the camera.";
                 } else if (GetLastError() == ERROR_CANCELLED) {
