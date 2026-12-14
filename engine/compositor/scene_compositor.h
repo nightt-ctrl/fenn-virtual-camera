@@ -45,6 +45,7 @@ private:
     UINT m_width = 0, m_height = 0;
     bool m_initialized = false;
     bool m_hasScene = false;
+    bool m_outputStarted = false;
     std::filesystem::path m_sceneFile;
     std::filesystem::file_time_type m_lastWrite{};
     std::chrono::steady_clock::time_point m_nextRefresh{};

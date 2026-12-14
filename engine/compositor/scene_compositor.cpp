@@ -269,6 +269,13 @@ HRESULT SceneCompositor::ReloadScene() {
         const auto scenes = root.GetNamedArray(L"scenes");
         const auto selected = static_cast<uint32_t>(root.GetNamedNumber(L"selected_scene"));
         if (selected >= scenes.Size()) return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+        m_outputStarted = root.GetNamedBoolean(L"camera_started", false);
+        if (!m_outputStarted) {
+            m_layers.clear();
+            m_hasScene = true;
+            m_lastWrite = std::filesystem::last_write_time(m_sceneFile, ec);
+            return S_OK;
+        }
         const auto scene = scenes.GetAt(selected).GetObject();
         std::vector<Layer> layers;
         uint64_t pixelsBudget = 0;
@@ -434,6 +441,14 @@ HRESULT SceneCompositor::Render(BYTE* destination, DWORD length, LONG pitch) {
             const HRESULT reload = ReloadScene();
             if (FAILED(reload)) OutputDebugStringW(L"Fenn camera: scene reload failed; retaining last valid scene.\n");
         }
+    }
+    if (!m_outputStarted) {
+        for (UINT row = 0; row < m_height; ++row) {
+            auto* pixels = destination + static_cast<size_t>(row) * pitch;
+            std::memset(pixels, 0, static_cast<size_t>(m_width) * 4);
+            for (UINT column = 0; column < m_width; ++column) pixels[static_cast<size_t>(column) * 4 + 3] = 255;
+        }
+        return S_OK;
     }
     const float clear[4]{0.035f, 0.04f, 0.045f, 1.0f};
     m_context->OMSetRenderTargets(1, m_targetView.GetAddressOf(), nullptr);

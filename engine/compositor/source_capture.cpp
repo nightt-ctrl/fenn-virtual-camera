@@ -14,6 +14,79 @@
 using Microsoft::WRL::ComPtr;
 
 namespace {
+struct WindowSearch { const std::wstring* title; HWND match; };
+
+BOOL CALLBACK find_capture_window(HWND window, LPARAM parameter) {
+    auto* search = reinterpret_cast<WindowSearch*>(parameter);
+    if (!IsWindowVisible(window) || IsIconic(window) || GetWindow(window, GW_OWNER)) return TRUE;
+    const int length = GetWindowTextLengthW(window);
+    if (length <= 0 || length > 512) return TRUE;
+    std::wstring title(static_cast<size_t>(length) + 1, L'\0');
+    const int copied = GetWindowTextW(window, title.data(), length + 1);
+    if (copied <= 0) return TRUE;
+    title.resize(copied);
+    if (_wcsicmp(title.c_str(), search->title->c_str()) == 0 ||
+        title.find(*search->title) != std::wstring::npos) {
+        search->match = window;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+HWND find_capture_window(const std::wstring& title) {
+    HWND window = FindWindowW(nullptr, title.c_str());
+    if (window && IsWindowVisible(window) && !IsIconic(window)) return window;
+    WindowSearch search{&title, nullptr};
+    EnumWindows(find_capture_window, reinterpret_cast<LPARAM>(&search));
+    return search.match;
+}
+
+bool capture_window(HWND window, HDC destination, UINT width, UINT height) {
+    RECT bounds{};
+    if (!GetWindowRect(window, &bounds) || bounds.right <= bounds.left || bounds.bottom <= bounds.top) return false;
+    const LONG sourceWidth = std::clamp<LONG>(bounds.right - bounds.left, 1, 1920);
+    const LONG sourceHeight = std::clamp<LONG>(bounds.bottom - bounds.top, 1, 1080);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = sourceWidth;
+    info.bmiHeader.biHeight = -sourceHeight;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* pixels = nullptr;
+    HDC source = CreateCompatibleDC(nullptr);
+    if (!source) return false;
+    HBITMAP bitmap = CreateDIBSection(source, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    if (!bitmap || !pixels) { if (bitmap) DeleteObject(bitmap); DeleteDC(source); return false; }
+    HGDIOBJ previous = SelectObject(source, bitmap);
+    const BOOL printed = PrintWindow(window, source, PW_RENDERFULLCONTENT);
+    bool empty = true;
+    const auto* bytes = static_cast<const BYTE*>(pixels);
+    const size_t count = static_cast<size_t>(sourceWidth) * sourceHeight * 4;
+    for (size_t offset = 0; printed && offset < count; offset += 4096) {
+        if (bytes[offset] || bytes[offset + 1] || bytes[offset + 2]) { empty = false; break; }
+    }
+    bool captured = false;
+    if (printed && !empty) {
+        SetStretchBltMode(destination, HALFTONE);
+        captured = StretchBlt(destination, 0, 0, width, height, source, 0, 0,
+            sourceWidth, sourceHeight, SRCCOPY) != FALSE;
+    } else {
+        HDC desktop = GetDC(nullptr);
+        if (desktop) {
+            SetStretchBltMode(destination, HALFTONE);
+            captured = StretchBlt(destination, 0, 0, width, height, desktop,
+                bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+                SRCCOPY | CAPTUREBLT) != FALSE;
+            ReleaseDC(nullptr, desktop);
+        }
+    }
+    SelectObject(source, previous);
+    DeleteObject(bitmap);
+    DeleteDC(source);
+    return captured;
+}
+
 constexpr UINT kMaxCaptureWidth = 1920;
 constexpr UINT kMaxCaptureHeight = 1080;
 constexpr uint64_t kMaxCapturePixels = 8ull * 1024 * 1024;
@@ -285,16 +358,8 @@ void SourceCapture::RunDesktopCapture() {
                 ReleaseDC(nullptr, desktop);
             }
         } else {
-            HWND window = FindWindowW(nullptr, m_windowTitle.c_str());
-            RECT rect{};
-            if (window && GetClientRect(window, &rect) && rect.right > 0 && rect.bottom > 0) {
-                HDC windowDc = GetDC(window);
-                if (windowDc) {
-                    captured = StretchBlt(memory, 0, 0, width, height, windowDc, 0, 0,
-                        rect.right, rect.bottom, SRCCOPY) != FALSE;
-                    ReleaseDC(window, windowDc);
-                }
-            }
+            HWND window = find_capture_window(m_windowTitle);
+            if (window) captured = capture_window(window, memory, width, height);
         }
         if (captured) {
             std::vector<BYTE> pixels(static_cast<size_t>(width) * height * 4);
