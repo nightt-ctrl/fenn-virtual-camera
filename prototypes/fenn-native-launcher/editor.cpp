@@ -302,6 +302,7 @@ struct Preview {
     std::vector<WindowChoice> window_choices;
     std::unordered_map<std::string, LivePreview> live_previews;
     bool preview_started = false;
+    bool camera_output_started = false;
     std::chrono::steady_clock::time_point preview_started_at;
     std::string preview_error;
     std::vector<SourceCapture::WebcamDevice> webcam_choices;
@@ -320,7 +321,7 @@ struct Preview {
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
         if (length == 0 || length >= std::size(executable)) return;
-        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.12.exe";
+        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.13.exe";
         if (!std::filesystem::is_regular_file(host)) {
             camera_setup_message = "Capture helper missing. Reinstall the bundled Fenn plugin.";
             return;
@@ -489,6 +490,7 @@ struct Preview {
             }
             std::ifstream input(scenes_file);
             const auto document = nlohmann::json::parse(input);
+            camera_output_started = document.value("camera_started", false);
             if ((document.at("version") != 1 && document.at("version") != 2 &&
                  document.at("version") != 3 && document.at("version") != 4 &&
                  document.at("version") != 5 && document.at("version") != 6) || !document.at("scenes").is_array() ||
@@ -677,7 +679,8 @@ struct Preview {
             }
             const nlohmann::json document = {
                 {"version", 6}, {"selected_scene", selected_scene},
-                {"next_scene_number", next_scene_number}, {"scenes", items},
+                {"next_scene_number", next_scene_number}, {"camera_started", camera_output_started},
+                {"scenes", items},
             };
             const auto serialized = document.dump(2);
             if (serialized.size() > 1024 * 1024) {
@@ -1384,6 +1387,13 @@ struct Preview {
                 ensure_capture_host();
             }
             else live_previews.clear();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(camera_output_started ? "Stop virtual camera" : "Start virtual camera",
+                ImVec2(180 * ui_scale, 30 * ui_scale))) {
+            camera_output_started = !camera_output_started;
+            save_requested = true;
+            if (camera_output_started) ensure_capture_host();
         }
         auto& scene = scenes[selected_scene];
         if (scene.sources.empty()) {

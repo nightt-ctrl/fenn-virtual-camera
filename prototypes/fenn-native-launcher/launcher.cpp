@@ -148,7 +148,7 @@ bool open_editor(HANDLE& editor)
     if (editor) return true;
     wchar_t module[32768]{};
     const auto length = GetModuleFileNameW(nullptr, module, 32768);
-    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-0.0.12.exe";
+    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-0.0.13.exe";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
