@@ -8,4 +8,4 @@
 - **Clients and performance.** Discord, Zoom, Teams, and Meet compatibility and resource targets require measurement. Define a reproducible 1080p30 workload and latency measurement method during integration.
 - **Dependencies.** Dear ImGui and other third-party dependencies are candidates. Review licenses, choose pinned versions, and agree on acquisition and notices before inclusion.
 
-- **Live-input reader shutdown.** A registered-camera webcam test delivered nonblack output, but its reader shutdown timed out after four seconds. The engine pipe reader joins a blocking read without cancellation; switching/closing live-input clients needs engine-side cleanup review before this is treated as complete.
+- **Live camera sharing.** The capture helper supports up to four pipe readers per source and two visible live sources per scene. Use the bundled updated engine source for cancellable live-input shutdown. Test physical-camera removal and unsupported device formats separately.

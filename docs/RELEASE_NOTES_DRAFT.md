@@ -1,39 +1,74 @@
-# Release notes draft
+# Fenn Virtual Camera — 0.0.16
 
-User requirement: when preparing the release announcement and Discord update log,
-include all features and improvements added during development, including the
-draggable transform values. Keep this list current as work continues. This is a
-draft, not an announcement that these features have shipped.
+Release copy prepared for the current development build. Nico's engine-branch
+integration and the distribution checks below are still pending; this document
+does not mark a public release.
 
-## Features to mention
+## Update log
 
-- Fenn plugin controller with a separate native editor, including opening and reopening the editor from Fenn.
-- Expanded Virtual Camera tile dashboard with saved scene details, source/visibility counts, Refresh, and a primary Open Editor action that also brings an existing editor window forward.
-- Live media capture retries after a temporary device/startup failure, allowing webcam output to recover without restarting the helper.
-- Live virtual camera preview inside the expanded Fenn tile, active only while the page is open, with quick scene buttons that stay synchronized with the editor.
-- Compact dashboard spacing so the scene summary and Open Editor action stay together without the oversized header gap.
-- Camera setup messages use a separate wrapped line in the native editor, keeping installation/status text inside the window.
-- Clearly labeled Start/Stop preview and Start/Stop virtual camera controls, with hover explanations for preview capture and video-app output.
-- Modern dark interface with rounded controls, improved spacing, sage selection highlights, and bundled Inter fonts.
-- Scenes panel: create, select, rename, and delete scenes.
-- Multiple image sources per scene: add, select, replace, reorder, hide/show, and remove sources.
-- Text sources with editable multiline text, font size, and color/transparency; the same saved transforms, preview handles, visibility, and ordering as image sources.
-- Selected-source image preview and Properties sidebar.
-- Per-source position X/Y, width, height, and opacity controls with live preview updates.
-- Draggable position and size numbers: drag left to decrease, right to increase; double-click or Ctrl+click to enter an exact value.
-- Direct preview manipulation: drag an image to move it, or drag corner handles to resize while preserving proportions, with synced Properties controls.
-- Per-source rotation with a draggable angle control and exact number entry; rotated previews, outlines, and resize handles; saved angles and Reset transform returning rotation to zero.
-- Reset transform to fit and center the image with full opacity.
-- Saved scenes, source order, visibility, selections, and transforms restored after reopening.
-- Older scene-file migration, atomic saving, preservation of unreadable scene data, and missing-image replacement handling.
-- Image/text scene output verified through the registered Windows virtual camera, including Start/Stop and continued output after closing the editor.
+### Native editor and scenes
 
-## Before announcing
+- A separate native editor that opens from Fenn and brings an existing editor window forward.
+- A modern dark layout with rounded controls, improved spacing, sage selection highlights, and bundled Inter fonts.
+- Scenes panel with create, select, rename, and delete controls.
+- Image, text, video, webcam, screen capture, and window capture sources.
+- Multiple sources per scene, with selection, layer ordering, visibility toggles, and removal. Image sources can also be replaced.
+- A scene preview and Properties sidebar for editing the selected source.
 
-The bundled media source and registered Windows camera passed generated image/text frame-delivery checks on 2026-12-15, including stopped output, restart, and editor-independent delivery. Live capture inputs and named third-party client compatibility remain unverified. The antivirus alert on the unsigned registration utility still needs review before distribution. See [Camera output investigation](CAMERA_OUTPUT_CHECK.md) for the corrected registration findings and measured results.
+### Source controls
 
-Review the completed changes across both developers' branches and update this
-list with later additions and fixes. Verify which features are included in the
-actual release build. Review Nico's additions, installer behavior, live capture,
-and client compatibility before announcing them as supported. Confirm the expanded
-tile's preview and scene controls on the supported Fenn host version.
+- Position X/Y, width, height, opacity, and rotation controls with live preview updates.
+- Draggable numeric values: drag left to decrease or right to increase. Double-click or Ctrl+click to enter an exact value.
+- Move sources directly in the preview and resize them with corner handles while preserving proportions.
+- Rotation-aware selection outlines and resize handles, synchronized with the Properties controls.
+- Reset transform restores the source's default fit and position, full opacity, and zero rotation.
+- Multiline text sources with editable content, font size, and color/transparency. Text uses the same transforms, ordering, and visibility controls as other sources.
+
+### Inside the Fenn tile
+
+- Live virtual camera output in the expanded tile.
+- Quick scene buttons that switch the active scene and stay synchronized with the editor.
+- Active scene details, total/visible source counts, and source-type counts.
+- Open Editor and Refresh actions, plus camera status and helpful empty/error states.
+- Preview capture runs only while the expanded tile is open. Closing the tile leaves enabled virtual camera output running.
+- Compact spacing keeps the scene controls and editor action together.
+
+### Camera output and saved work
+
+- Scene output through the Windows Fenn Virtual Camera, with output continuing after the editor closes.
+- Separate Start/Stop preview and Start/Stop virtual camera controls, with hover explanations of each action.
+- Saved scenes, source settings, layer order, visibility, selections, and transforms restored on reopening.
+- Older scene-file migration, atomic saves, preservation of unreadable scene data, and missing-image replacement handling.
+- Tile scene changes preserve pending editor edits and the other saved scene settings.
+- Wrapped camera setup/status text that stays inside the editor window.
+- A source-only updater for an existing camera installation, bundled with the updated camera DLL.
+
+### Fixes
+
+- Fixed the tile webcam preview freezing when editor preview starts: both now use the helper's shared capture instead of opening separate webcam sessions.
+- Fixed helper path comparisons that could restart the current capture helper unnecessarily.
+- Added multiple pipe readers per source and cancellable pipe operations for live-input shutdown and scene changes.
+- Added retries after media capture sessions return a startup/device error, and helper startup when opening or refreshing a tile that needs live capture.
+- Fixed oversized tile gaps, selected-control spacing, clipped setup text, and font packaging for the native editor.
+
+## Current build limits
+
+- Windows 11 x64 development build.
+- Up to two visible live sources per scene. Each source can serve up to four helper pipe readers.
+- The current virtual camera delivers 640 × 480 frames; the 1920 × 1080 scene canvas is fitted with letterboxing.
+- Text uses Segoe UI; font selection, rich text, and alignment controls are not included yet.
+- Device removal, unsupported formats, specific video-app compatibility, and performance targets need separate coverage. A driver/API call that never returns is outside the capture retry's recovery behavior.
+
+## Validation and integration notes — internal
+
+- Registered image/text camera output passed Start/Stop, restart, and editor-closed checks.
+- Tile image refresh, page-close cleanup, scene changes with the editor open/closed, and saved-data preservation were exercised on Windows.
+- Physical webcam output reached the tile. The user subsequently confirmed that editor/tile previews work without freezing. The final automated simultaneous-preview run was interrupted; do not describe that run as a pass.
+- Synthetic pipe-reader regressions passed silent-server, partial-header, partial-payload, and complete-frame-then-silence cases. Engine-source shutdown times were 30/32/0/0 ms; the prototype run was also below 100 ms in every case.
+- The engine DLL built successfully in [GitHub Actions run 49504307293](https://github.com/nightt-ctrl/fenn-virtual-camera/actions/runs/49504307293). Engine cleanup and its regression fixture are on `fix/live-camera-preview`; the updated DLL is bundled on `files`.
+- Nico still needs to integrate the engine cleanup into his branch before the combined release is finalized.
+- Review the existing antivirus detection on the unsigned registration utility and the final installer/distribution package before public distribution. The source-only update did not rerun that utility or change antivirus settings.
+- Confirm the combined release artifact, supported Windows/Fenn versions, dependency notices, and intended client apps before announcing general compatibility.
+
+See [camera output checks](CAMERA_OUTPUT_CHECK.md) and the
+[prototype README](../prototypes/fenn-native-launcher/README.md) for test details.

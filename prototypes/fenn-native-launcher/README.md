@@ -151,5 +151,32 @@ outside the local preview.
 With the rebuilt helper, the registered webcam output again produced nonblack
 pixels. That follow-up reader did not finish shutdown within four seconds and
 was terminated. The camera engine's pipe-reader destructor joins a blocking
-ReadFile worker without cancelling it. This engine-side live-input cleanup issue
-needs a separate fix/review; image/text-only shutdown passed previously.
+ReadFile worker without cancelling it. That result prompted the engine cleanup described below; image/text-only
+shutdown passed previously.
+
+### Shared capture and engine cleanup (0.0.16)
+
+The editor now consumes the capture helper pipe instead of opening a second
+webcam session. Each source supports four simultaneous pipe clients sharing one
+capture. Raw frames remain in local native pipe buffers, with a single latest
+frame per capture. Named-pipe reads, writes, and connection waits use overlapped
+I/O and drain cancellation before releasing their buffers and events. Synthetic
+regression tests cover silent servers, partial headers, partial payloads, and a
+complete frame followed by silence.
+
+The editor compares helper executable identities using filesystem equivalence,
+so differing slash styles no longer cause Start preview to terminate the active
+helper. Superseded helper processes are waited on using SYNCHRONIZE access.
+
+Engine cleanup source: `fix/live-camera-preview`, commit `0f97dc9`.
+The DLL was built by GitHub Actions run `49504307293` and the ZIP SHA-256 verified
+before extraction. DLL SHA-256:
+`A794282BD94FB144F7C0FBEDF6292A2C761B5C83365A9518E0E87193D4665CF0`.
+`update-camera-source.ps1` updates an existing source registration and reloads
+the Windows camera service when needed, without running the registration manager.
+
+The updated live webcam reader closed cleanly in the integration check. The user
+then confirmed that starting the editor preview no longer freezes the tile.
+The final automated combined-preview run was interrupted, so that run is not
+recorded as a pass. Original scene contents and camera output state were
+preserved, and the prior scene selection was restored after the test.

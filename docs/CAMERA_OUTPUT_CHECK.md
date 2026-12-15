@@ -59,3 +59,20 @@ The user approved Windows elevation, but Trend Micro Internet Security displayed
 The manager is not Authenticode-signed. Its Git blob is `ac9667cc284925cc64725039b78cc7a12774f466`, matching `installer/package/FennCameraEngine.exe` on the engine branch. Matching repository bytes verifies package provenance relative to that repository; it does not establish that the file is safe or the alert is a false positive.
 
 Before distribution, review the registration utility's source/build provenance and resolve the detection with the developer and antivirus vendor. Trend Micro documents a [suspected false-positive submission process](https://helpcenter.trendlife.com/en-us/article/TMKA-14388). No files were submitted externally and no antivirus settings were changed. Test live inputs separately with explicit capture actions.
+
+## Shared webcam preview follow-up (0.0.16)
+
+The physical webcam produced nonblack virtual-camera output. Starting the editor
+preview exposed a second physical capture session and a helper executable path
+comparison that could terminate the active helper. The editor now reads the
+helper's shared frames, and filesystem equivalence identifies the current helper.
+The helper supports four readers per source. The engine cleanup patch uses
+cancellable overlapped pipe reads, and the live reader subsequently closed
+cleanly. Synthetic engine regressions stopped in 30/32/0/0 ms for silent,
+partial-header, partial-payload, and complete-frame-then-silence fixtures.
+
+The user confirmed that both previews now work without freezing. The final
+automated combined-preview run was interrupted and is not counted as a pass.
+This does not establish named third-party app compatibility. No scene contents
+or camera output settings were changed by the integration test; its temporary
+scene selection was restored.
