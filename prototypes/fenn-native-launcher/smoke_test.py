@@ -10,7 +10,10 @@ from pathlib import Path
 
 exe = Path(sys.argv[1]).resolve()
 manifest = tomllib.loads(Path(__file__).with_name("plugin.toml").read_text(encoding="utf-8"))
-assert manifest["mode"] == "live" and manifest["run"] == [f"bin/{exe.name}"]
+assert manifest["mode"] == "live"
+packaged_name = f"fenn-native-launcher-{manifest['version']}.exe"
+assert manifest["run"] == [f"bin/{packaged_name}"]
+assert exe.name in {"fenn-native-launcher.exe", packaged_name}
 assert manifest["name"] == "Virtual Camera"
 
 
@@ -64,7 +67,7 @@ with tempfile.TemporaryDirectory() as directory:
         scene_file.write_text(json.dumps({"version": version, "selected_scene": 0, "scenes": [scene]}), encoding="utf-8")
         messages = run([{"type": "page_open"}, {"type": "event", "id": "refresh", "kind": "click"}])
         page_messages = [message for message in messages if message["type"] == "page"]
-        assert len(page_messages) == 2
+        assert len(page_messages) == 3  # Initial view, page-open update, then Refresh.
         for message in page_messages:
             content = list(strings(message["view"]))
             assert "Desk setup" in content and expected in content
@@ -84,4 +87,4 @@ with tempfile.TemporaryDirectory() as directory:
     assert any(item["type"] == "log" and item["level"] == "error" for item in failure)
     assert "Could not open the editor. Please try again." in list(strings(failure[-1]["view"]))
 
-print("Verified dashboard, source summaries for schemas 1-5, refresh, tile sizes, ignored input, launch failure, invalid-data preservation, shutdown, and EOF.")
+print("Verified dashboard, source summaries for schemas 1-6, refresh, tile sizes, ignored input, launch failure, invalid-data preservation, shutdown, and EOF.")

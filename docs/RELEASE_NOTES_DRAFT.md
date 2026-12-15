@@ -25,6 +25,8 @@ draft, not an announcement that these features have shipped.
 
 ## Before announcing
 
+The bundled media source passed an isolated image/start/stop frame-delivery check on 2026-12-15. Installation was blocked by antivirus, so registration, Frame Server delivery, and client compatibility remain unverified. Track the blocker in [Camera output investigation](CAMERA_OUTPUT_CHECK.md); do not describe the isolated check as a successful camera installation or app compatibility test.
+
 Review the completed changes across both developers' branches and update this
 list with later additions and fixes. Verify which features are included in the
 actual release build. Camera start/output, multi-source composition, and live
