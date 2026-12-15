@@ -11,6 +11,7 @@ draft, not an announcement that these features have shipped.
 - Expanded Virtual Camera tile dashboard with saved scene details, source/visibility counts, Refresh, and a primary Open Editor action that also brings an existing editor window forward.
 - Compact dashboard spacing so the scene summary and Open Editor action stay together without the oversized header gap.
 - Camera setup messages use a separate wrapped line in the native editor, keeping installation/status text inside the window.
+- Clearly labeled Start/Stop preview and Start/Stop virtual camera controls, with hover explanations for preview capture and video-app output.
 - Modern dark interface with rounded controls, improved spacing, sage selection highlights, and bundled Inter fonts.
 - Scenes panel: create, select, rename, and delete scenes.
 - Multiple image sources per scene: add, select, replace, reorder, hide/show, and remove sources.

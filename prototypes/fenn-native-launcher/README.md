@@ -10,7 +10,7 @@ Use the Sources panel's **+** button, choose **Image**, and click **Add source**
 
 The **Scenes** panel lets you create, select, rename, and delete scenes. Each scene keeps its own sources and their visibility settings. At least one scene is kept. Use the Scenes panel's edit button to rename the selected scene. The add and delete buttons create and remove scenes.
 
-The **Sources** panel can add still images, editable text, a webcam, video files, the full desktop, or a selected window. Images and video files are copied into the plugin data folder so the Windows camera service can read them. Video accepts MP4, MOV, WMV, and AVI files supported by Windows Media Foundation and loops when playback ends. Pick a physical webcam from the webcam source's device list; Fenn Virtual Camera is excluded to prevent capture recursion. A scene can use up to two live inputs at once. Window capture lists visible windows; keep the selected window open. Press **Start** in Scene preview to see a live composite. Press **Start virtual camera** to enable scene frames on Fenn Virtual Camera; select that camera in a video app to receive the output. **Stop virtual camera** switches its frames to black. Image replacement, source ordering, visibility, and transforms are saved with the scene.
+The **Sources** panel can add still images, editable text, a webcam, video files, the full desktop, or a selected window. Images and video files are copied into the plugin data folder so the Windows camera service can read them. Video accepts MP4, MOV, WMV, and AVI files supported by Windows Media Foundation and loops when playback ends. Pick a physical webcam from the webcam source's device list; Fenn Virtual Camera is excluded to prevent capture recursion. A scene can use up to two live inputs at once. Window capture lists visible windows; keep the selected window open. Press **Start preview** in Scene preview to see a live composite. Press **Start virtual camera** to enable scene frames on Fenn Virtual Camera; select that camera in a video app to receive the output. **Stop virtual camera** switches its frames to black. Image replacement, source ordering, visibility, and transforms are saved with the scene.
 
 ## Build
 
@@ -73,6 +73,10 @@ The editor preview composites all visible sources and shows live video, webcam, 
 The scene file remains version 6. Existing version 1–5 scenes load automatically, preserving names, paths, visibility, and the active scene. The next successful autosave writes version 6. Each source has a stable identifier that stays with it through selection, reordering, file replacement, and reopening the editor. Webcam device selection is an optional per-source field, so older scenes continue using the default available webcam until one is selected.
 
 ## Editor layout
+
+The preview toolbar uses **Start preview / Stop preview** for live inputs in the editor and **Start virtual camera / Stop virtual camera** for output to video apps. Hover either button for a state-specific explanation. Images and text already display without starting live preview; stopping preview leaves enabled camera output running, while stopping the virtual camera sends black frames to clients.
+
+Built and visually verified all four button labels and hover explanations in the installed editor using an image/text-only scene. Returned the toolbar to preview stopped and virtual camera output enabled after the check.
 
 The editor bundles Inter 4.1 Regular and SemiBold with graphite panels and restrained sage selection states. A large source preview sits above compact Scenes and Sources lists. The Properties sidebar contains the selected source's controls: a thumbnail and replacement action for images, or content, font size, and color for text, plus visibility and transforms for either type. Hover the toolbar icons for their action names.
 

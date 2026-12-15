@@ -1379,7 +1379,7 @@ struct Preview {
     {
         ImGui::TextDisabled("Scene preview");
         ImGui::SameLine();
-        if (ImGui::Button(preview_started ? "Stop" : "Start", ImVec2(84 * ui_scale, 30 * ui_scale))) {
+        if (ImGui::Button(preview_started ? "Stop preview" : "Start preview", ImVec2(140 * ui_scale, 30 * ui_scale))) {
             preview_started = !preview_started;
             preview_error.clear();
             if (preview_started) {
@@ -1388,6 +1388,9 @@ struct Preview {
             }
             else live_previews.clear();
         }
+        ImGui::SetItemTooltip(preview_started
+            ? "Stop live playback and capture in this editor preview.\nVirtual camera output continues if it is enabled."
+            : "Start live playback and capture in this editor preview.\nUse this to check webcams, video, screen or window sources.\nImages and text are already visible.");
         ImGui::SameLine();
         if (ImGui::Button(camera_output_started ? "Stop virtual camera" : "Start virtual camera",
                 ImVec2(180 * ui_scale, 30 * ui_scale))) {
@@ -1395,6 +1398,9 @@ struct Preview {
             save_requested = true;
             if (camera_output_started) ensure_capture_host();
         }
+        ImGui::SetItemTooltip(camera_output_started
+            ? "Stop sending the scene to video apps.\nFenn Virtual Camera will output black frames.\nThe editor preview stays available."
+            : "Send the selected scene to Fenn Virtual Camera.\nChoose Fenn Virtual Camera in your video app to see it.\nThe editor can be closed while output is enabled.");
         auto& scene = scenes[selected_scene];
         if (scene.sources.empty()) {
             ImGui::TextUnformatted("Add a source to begin");
