@@ -29,6 +29,7 @@
 #include "imgui_impl_dx11.h"
 #include "image_transform.hpp"
 #include "text_source.hpp"
+#include "tile_controls.hpp"
 #include "camera-engine/source_capture.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -471,6 +472,7 @@ struct Preview {
     void load_scenes()
     {
         try {
+            SceneFileGuard scene_guard;
             const wchar_t* data_dir = _wgetenv(L"FENN_DATA_DIR");
             if (data_dir && *data_dir) {
                 scenes_file = std::filesystem::path(data_dir) / L"scenes.json";
@@ -641,6 +643,7 @@ struct Preview {
             return;
         }
         try {
+            SceneFileGuard scene_guard;
             nlohmann::json items = nlohmann::json::array();
             for (const auto& scene : scenes) {
                 nlohmann::json sources = nlohmann::json::array();
@@ -1690,6 +1693,20 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 1;
     }
     switch (message) {
+    case WM_COPYDATA: {
+        const auto command = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+        auto* preview = reinterpret_cast<Preview*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (!preview || !command || command->dwData != tile_scene_command ||
+            command->cbData != sizeof(TileSceneRequest) || !command->lpData) return FALSE;
+        const auto& request = *static_cast<const TileSceneRequest*>(command->lpData);
+        if (!std::memchr(request.name, 0, sizeof(request.name)) || request.index >= preview->scenes.size() ||
+            preview->scenes[request.index].name != request.name || preview->load_failed) return FALSE;
+        preview->save_pending_changes();
+        if (!preview->storage_error.empty()) return FALSE;
+        preview->select_scene(request.index);
+        preview->save_pending_changes();
+        return preview->storage_error.empty() ? TRUE : FALSE;
+    }
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
         limits->ptMinTrackSize = {static_cast<LONG>(960 * ui_scale), static_cast<LONG>(680 * ui_scale)};
@@ -1816,6 +1833,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     try {
         Preview preview;
         preview.initialize(window);
+        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&preview));
         platform_initialized = ImGui_ImplWin32_Init(window);
         renderer_initialized = ImGui_ImplDX11_Init(preview.device.Get(), preview.context.Get());
         if (!platform_initialized || !renderer_initialized) {
@@ -1842,6 +1860,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
             preview.render(window);
         }
         preview.save_pending_changes();
+        SetWindowLongPtrW(window, GWLP_USERDATA, 0);
     } catch (const std::exception& error) {
         MessageBoxA(window, error.what(), "Fenn editor error", MB_OK | MB_ICONERROR);
         exit_code = 1;

@@ -87,4 +87,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert any(item["type"] == "log" and item["level"] == "error" for item in failure)
     assert "Could not open the editor. Please try again." in list(strings(failure[-1]["view"]))
 
+    # Closed-editor scene switching changes only selection and preserves all content.
+    scenes = {"version": 6, "selected_scene": 0, "camera_started": False, "next_scene_number": 3,
+              "scenes": [{"name": "First", "sources": [], "selected_source": 0},
+                         {"name": "Second", "sources": [], "selected_source": 0}]}
+    scene_file.write_text(json.dumps(scenes), encoding="utf-8")
+    run([{"type": "event", "id": "scene_select", "kind": "change", "value": {"index": 1, "label": "Second"}}])
+    updated = json.loads(scene_file.read_text(encoding="utf-8"))
+    assert updated["selected_scene"] == 1
+    updated["selected_scene"] = 0
+    assert updated == scenes
+    unchanged = scene_file.read_bytes()
+    run([{"type": "event", "id": "scene_select", "kind": "change", "value": {"index": 99}}])
+    assert scene_file.read_bytes() == unchanged
+    run([{"type": "page_open"}, {"type": "page_close"}])
+    assert not (root / "tile-preview.png").exists()
+
 print("Verified dashboard, source summaries for schemas 1-6, refresh, tile sizes, ignored input, launch failure, invalid-data preservation, shutdown, and EOF.")

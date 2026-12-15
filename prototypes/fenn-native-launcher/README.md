@@ -1,8 +1,10 @@
 # Fenn Virtual Camera prototype
 
-Clicking the **Virtual Camera** tile opens the separate Win32/ImGui editor immediately. The dashboard remains available if you close the editor; **Open Editor** brings it back. The editor checks for the Windows camera installation and offers a bundled first-run installer when needed. Windows asks for administrator approval because the camera source must be registered for the Windows camera service.
+Clicking the **Virtual Camera** tile opens its live dashboard. The preview shows the registered virtual camera output while output is enabled. Scene buttons beneath it switch the active scene without opening the editor. **Open Editor** opens or focuses the separate Win32/ImGui editor. The editor checks for the Windows camera installation and offers a bundled first-run installer when needed. Windows asks for administrator approval because the camera source must be registered for the Windows camera service.
 
-Scene details refresh when the page opens, or with the header's Refresh action after editing. They are a saved-scene summary, not live camera status. The controller reads the scene file without modifying it, and shows a fallback if saved data cannot be read. It does not poll files or start capture while idle. Small tiles use an icon; wider tiles show the camera label. The manifest requests a 560 x 360 page with scrolling for smaller host layouts. Views use Fenn's theme colors and documented cards, rows, and buttons.
+The expanded page requests 560 x 600 points and scrolls on smaller host layouts. Its preview reads only Fenn Virtual Camera, publishes a 400-pixel-wide PNG in the plugin data folder about six times per second, and uses Fenn's image-file refresh behavior. Closing the page shuts down that reader and deletes its cached image; it leaves virtual camera output enabled for other clients. A stopped camera shows a clear instruction instead of a stale frame. The controller blocks on input while the page is closed and does no frame or scene polling then.
+
+Scene selection is shared with the camera and editor. An open editor flushes pending changes and applies tile requests through a validated local window message. With the editor closed, the controller updates only the selected scene in the latest saved document under a scene-file mutex and atomic replacement. Opening a modal dialog in the editor temporarily prevents tile scene changes. Scene counts and selections refresh while the page is open. Use Refresh to reconnect an unavailable preview.
 
 The selected image is uploaded as an immutable RGBA8 D3D11 texture and displayed with the Dear ImGui DX11 backend. The editor handles window resizing, pauses rendering when minimized, and reports graphics failures in a dialog.
 
@@ -19,11 +21,11 @@ Build the controller from this folder in an x64 Visual Studio Developer PowerShe
 ```powershell
 New-Item -ItemType Directory -Force build, build/nlohmann | Out-Null
 Invoke-WebRequest https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp -OutFile build/nlohmann/json.hpp
-cl /nologo /std:c++20 /EHsc /W4 /MT /Ibuild /Fobuild/launcher.obj /Febuild/fenn-native-launcher.exe launcher.cpp /link user32.lib
+cl /nologo /std:c++20 /EHsc /W4 /MT /Ibuild /Fobuild/launcher.obj /Febuild/fenn-native-launcher.exe launcher.cpp /link user32.lib mf.lib mfplat.lib mfreadwrite.lib mfuuid.lib ole32.lib uuid.lib windowscodecs.lib
 python smoke_test.py build/fenn-native-launcher.exe
 ```
 
-With MinGW-w64, use `g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 -static -Ibuild launcher.cpp -o build/fenn-native-launcher.exe -luser32` in place of `cl`. Python is used only for the smoke test.
+With MinGW-w64, use `g++ -std=c++20 -Wall -Wextra -Wpedantic -O2 -static -Ibuild launcher.cpp -o build/fenn-native-launcher.exe -luser32 -lmf -lmfplat -lmfreadwrite -lmfuuid -lole32 -luuid -lwindowscodecs` in place of `cl`. Python is used only for the smoke test.
 
 For the editor, run `./build-editor.ps1`. It uses MinGW-w64 when available and falls back to Visual Studio 2022 C++ Build Tools. The script fetches Dear ImGui v1.92.5, checks its commit ID, builds the editor, and copies its MIT license beside the binary. The reviewed revision is `6d910d5487d11ca567b61c7824b0c78c569d62f0`.
 
@@ -31,7 +33,7 @@ For the editor, run `./build-editor.ps1`. It uses MinGW-w64 when available and f
 
 1. On the developer PC, build the controller and editor, then run `package-plugin.ps1`.
 2. Copy the generated `dist/fenn-native-launcher-check` folder into `%APPDATA%\Fenn\plugins` on each Windows 11 x64 PC with Fenn. The folder contains the plugin, camera engine, fonts, and first-run installer.
-3. Enable Plugin dev mode in Fenn settings, add the **Virtual Camera** tile if needed, and click it to open the editor. On first install, choose **Install camera** and approve the Windows prompt. The dashboard's **Open Editor** button reopens the editor after you close it. The plugin id remains `fenn-native-launcher-check`, preserving its existing placement and scene-data directory.
+3. Enable Plugin dev mode in Fenn settings, add the **Virtual Camera** tile if needed, and click it to open the live preview and scene controls. On first install, choose **Install camera** and approve the Windows prompt. The dashboard's **Open Editor** button reopens the editor after you close it. The plugin id remains `fenn-native-launcher-check`, preserving its existing placement and scene-data directory.
 
 The manifest and messages follow the [Fenn manifest](https://fenn.click/docs/manifest), [views reference](https://fenn.click/docs/views), and [message reference](https://fenn.click/docs/messages).
 
@@ -123,3 +125,9 @@ Text is limited to 4096 UTF-8 bytes. Lines wrap at 1912 pixels; rendered texture
 After building, run `./test-sources.ps1` (or pass `-Compiler <path-to-g++>`) for geometry, native text rasterization, mixed-source storage, earlier-schema migration, and invalid-data preservation checks. Tests create a unique temporary scene directory, leaving user scene data untouched.
 
 Verified on Windows with an isolated mixed-source scene: added Text through the Sources menu, changed its content to Fenn Camera, scrubbed font size from 64 to 96, changed color, moved/resized the text in the preview, set rotation to 20 degrees and opacity to 50%, and hid the source. Reopening restored all settings and the hidden state. Showing the source restored the transformed preview; Reset transform returned to centered native dimensions, zero rotation, and full source opacity. The geometry, text pixel/color/alpha, multiline, input validation, source storage, legacy migration, and close-time edit checks passed.
+
+## Tile preview verification
+
+Run `python tile_preview_test.py build/fenn-native-launcher.exe` with an enabled image/text-only test scene on an installed Fenn virtual camera. It checks live PNG publication and updates, the image component in the page, removal of the cache on page close, inactivity while closed, and clean shutdown without changing camera output. The expanded dashboard uses Fenn's documented image and chips controls. Preview failures and scene-write failures remain visible in the dashboard.
+
+Verified live image refresh and page-close cleanup against the installed camera; shutdown completed in 16 ms in the integration run. Controller smoke tests passed schema 1–6 summaries, closed-editor scene changes, invalid scene indices, and preservation of other saved data. Open-editor scene switching was exercised in both directions with the scene contents and output flag preserved. The installed Fenn overlay displayed the camera image and scene buttons; final full-page layout feedback is recorded separately from these protocol tests.

@@ -30,8 +30,8 @@ Remove-Item -LiteralPath (Join-Path $bin 'fenn-native-launcher.exe') -Force -Err
 Get-ChildItem -LiteralPath $bin -Filter 'fenn-native-launcher-0.0.*.exe' -ErrorAction SilentlyContinue |
     Remove-Item -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'plugin.toml') -Destination $OutputDirectory -Force
-Copy-Item -LiteralPath (Join-Path $plugin 'build\fenn-native-launcher.exe') -Destination (Join-Path $bin 'fenn-native-launcher-0.0.13.exe') -Force
-Copy-Item -LiteralPath (Join-Path $plugin 'build\fenn-editor-check.exe') -Destination (Join-Path $bin 'fenn-editor-0.0.13.exe') -Force
+Copy-Item -LiteralPath (Join-Path $plugin 'build\fenn-native-launcher.exe') -Destination (Join-Path $bin 'fenn-native-launcher-0.0.14.exe') -Force
+Copy-Item -LiteralPath (Join-Path $plugin 'build\fenn-editor-check.exe') -Destination (Join-Path $bin 'fenn-editor-0.0.14.exe') -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'build\IMGUI-LICENSE.txt') -Destination $bin -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'build\fonts') -Destination $bin -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'camera-engine\install-camera.ps1'),
