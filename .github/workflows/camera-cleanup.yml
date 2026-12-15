@@ -1,0 +1,31 @@
+name: Build camera cleanup fix
+on:
+  push:
+    branches: [fix/live-camera-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  camera-source:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore and build camera source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'engine/virtual-camera/mf-source'
+          nuget restore "$source/packages.config" -PackagesDirectory "$source/packages" -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw 'NuGet restore failed' }
+          $vs = & 'C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath
+          $msbuild = Join-Path $vs 'MSBuild/Current/Bin/MSBuild.exe'
+          & $msbuild "$source/VirtualCameraMediaSource.vcxproj" /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$source/" "/p:CppWinRTPath=$source/packages/Microsoft.Windows.CppWinRT.3.0.260520.1/bin/" /p:WindowsTargetPlatformVersion=10.0.26100.0 /m /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Camera source build failed' }
+          Get-FileHash "$source/x64/Release/VirtualCameraMediaSource.dll" -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera-cleanup-x64
+          path: engine/virtual-camera/mf-source/x64/Release/VirtualCameraMediaSource.dll
+          if-no-files-found: error
+          retention-days: 7
