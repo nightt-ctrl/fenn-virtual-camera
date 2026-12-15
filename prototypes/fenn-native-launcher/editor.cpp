@@ -322,7 +322,7 @@ struct Preview {
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
         if (length == 0 || length >= std::size(executable)) return;
-        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.13.exe";
+        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.15.exe";
         if (!std::filesystem::is_regular_file(host)) {
             camera_setup_message = "Capture helper missing. Reinstall the bundled Fenn plugin.";
             return;

@@ -279,7 +279,15 @@ std::shared_ptr<const SourceCapture::Frame> SourceCapture::LatestFrame() {
 void SourceCapture::Run() {
     if (m_kind == Kind::Pipe) RunPipe();
     else if (m_kind == Kind::Screen || m_kind == Kind::Window) RunDesktopCapture();
-    else RunMediaFoundation();
+    else {
+        // A camera can be temporarily busy while an editor/client releases it.
+        // Keep the explicitly requested capture alive and reconnect after failure.
+        while (!m_stopping.load()) {
+            RunMediaFoundation();
+            for (int delay = 0; delay < 10 && !m_stopping.load(); ++delay)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    }
 }
 
 void SourceCapture::RunPipe() {

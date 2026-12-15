@@ -7,3 +7,5 @@
 - **Capture.** Windows Graphics Capture behavior can vary by source, display, permission, or content protection. Verify headset/webcam contention and device removal. Keep capture and cleanup tied to explicit user controls.
 - **Clients and performance.** Discord, Zoom, Teams, and Meet compatibility and resource targets require measurement. Define a reproducible 1080p30 workload and latency measurement method during integration.
 - **Dependencies.** Dear ImGui and other third-party dependencies are candidates. Review licenses, choose pinned versions, and agree on acquisition and notices before inclusion.
+
+- **Live-input reader shutdown.** A registered-camera webcam test delivered nonblack output, but its reader shutdown timed out after four seconds. The engine pipe reader joins a blocking read without cancellation; switching/closing live-input clients needs engine-side cleanup review before this is treated as complete.

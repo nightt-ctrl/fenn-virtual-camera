@@ -177,7 +177,7 @@ bool open_editor(HANDLE& editor)
     if (editor) return true;
     wchar_t module[32768]{};
     const auto length = GetModuleFileNameW(nullptr, module, 32768);
-    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-0.0.14.exe";
+    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-0.0.15.exe";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -269,7 +269,7 @@ void start_capture_helper_if_needed(const SceneSummary& summary)
     wchar_t executable[32768]{};
     const auto length = GetModuleFileNameW(nullptr, executable, 32768);
     if (!length || length >= 32768) return;
-    const auto path = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.13.exe";
+    const auto path = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.15.exe";
     STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.dwFlags = STARTF_USESHOWWINDOW; startup.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION process{};
     const DWORD flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
@@ -318,7 +318,7 @@ int main()
                             if (!summary.available || index >= summary.names.size() || (value.contains("label") && value.at("label") != summary.names[index]))
                                 throw std::runtime_error("The scene list changed. Refresh and choose again.");
                             switch_scene(index, summary.names[index]);
-                            launch_error.clear(); summary = read_summary(); start_capture_helper_if_needed(summary);
+                            launch_error.clear(); summary = read_summary();
                         } catch (const std::exception& error) { launch_error = error.what(); }
                         refresh = true;
                     } else if (matches(message, "kind", "click")) {
@@ -339,6 +339,7 @@ int main()
                 const auto old_visible = summary.visible;
                 const auto old_available = summary.available;
                 summary = read_summary();
+                if (refresh && page_open && summary.available) start_capture_helper_if_needed(summary);
                 if (page_open && summary.available && summary.camera_started) {
                     if (!preview.running() && preview.error.empty()) preview.start();
                     const bool was_ready = preview.ready;

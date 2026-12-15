@@ -131,3 +131,25 @@ Verified on Windows with an isolated mixed-source scene: added Text through the 
 Run `python tile_preview_test.py build/fenn-native-launcher.exe` with an enabled image/text-only test scene on an installed Fenn virtual camera. It checks live PNG publication and updates, the image component in the page, removal of the cache on page close, inactivity while closed, and clean shutdown without changing camera output. The expanded dashboard uses Fenn's documented image and chips controls. Preview failures and scene-write failures remain visible in the dashboard.
 
 Verified live image refresh and page-close cleanup against the installed camera; shutdown completed in 16 ms in the integration run. Controller smoke tests passed schema 1–6 summaries, closed-editor scene changes, invalid scene indices, and preservation of other saved data. Open-editor scene switching was exercised in both directions with the scene contents and output flag preserved. The installed Fenn overlay displayed the camera image and scene buttons; final full-page layout feedback is recorded separately from these protocol tests.
+
+### Webcam recovery check (0.0.15)
+
+Scene 3 had a visible webcam with output enabled, but the tile received black
+frames. Opening the saved webcam device stalled. Restarting only the capture
+helper restored nonblack frames through the registered camera; the diagnostic
+reader shut down cleanly. The capture worker now retries failed media sessions
+with a 500 ms interruptible backoff. Opening or refreshing the tile also ensures
+the live capture helper is running when the selected scene needs it. No scene
+settings, camera registration, or engine IPC contract changed.
+
+This recovers capture sessions that return an error. A driver/API call that never
+returns is not covered by the retry; that case may still require restarting the
+capture helper or camera client. The physical-webcam tile check confirmed
+nonblack output after helper restart, without saving or displaying camera frames
+outside the local preview.
+
+With the rebuilt helper, the registered webcam output again produced nonblack
+pixels. That follow-up reader did not finish shutdown within four seconds and
+was terminated. The camera engine's pipe-reader destructor joins a blocking
+ReadFile worker without cancelling it. This engine-side live-input cleanup issue
+needs a separate fix/review; image/text-only shutdown passed previously.

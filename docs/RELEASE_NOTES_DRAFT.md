@@ -9,6 +9,7 @@ draft, not an announcement that these features have shipped.
 
 - Fenn plugin controller with a separate native editor, including opening and reopening the editor from Fenn.
 - Expanded Virtual Camera tile dashboard with saved scene details, source/visibility counts, Refresh, and a primary Open Editor action that also brings an existing editor window forward.
+- Live media capture retries after a temporary device/startup failure, allowing webcam output to recover without restarting the helper.
 - Live virtual camera preview inside the expanded Fenn tile, active only while the page is open, with quick scene buttons that stay synchronized with the editor.
 - Compact dashboard spacing so the scene summary and Open Editor action stay together without the oversized header gap.
 - Camera setup messages use a separate wrapped line in the native editor, keeping installation/status text inside the window.

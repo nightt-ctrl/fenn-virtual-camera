@@ -118,7 +118,7 @@ public:
     ~PipePublisher() {
         m_stopping.store(true);
         if (m_thread.joinable()) {
-            CancelSynchronousIo(m_thread.native_handle());
+            CancelSynchronousIo(reinterpret_cast<HANDLE>(m_thread.native_handle()));
             m_thread.join();
         }
     }
