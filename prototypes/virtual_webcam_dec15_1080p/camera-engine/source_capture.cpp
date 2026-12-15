@@ -92,6 +92,7 @@ constexpr UINT kMaxCaptureHeight = 1080;
 constexpr uint64_t kMaxCapturePixels = 8ull * 1024 * 1024;
 constexpr UINT kLiveInputWidth = 1280;
 constexpr UINT kLiveInputHeight = 720;
+constexpr UINT kLiveInputFrameRate = 30;
 
 HRESULT CreateReader(SourceCapture::Kind kind, const std::filesystem::path& path,
                      ComPtr<IMFSourceReader>& reader, ComPtr<IMFMediaSource>& source,
@@ -152,7 +153,7 @@ HRESULT CreateReader(SourceCapture::Kind kind, const std::filesystem::path& path
     return MFCreateSourceReaderFromMediaSource(source.Get(), readerAttributes.Get(), &reader);
 }
 
-HRESULT ConfigureReader(IMFSourceReader* reader, UINT& width, UINT& height) {
+HRESULT ConfigureReader(IMFSourceReader* reader, SourceCapture::Kind kind, UINT& width, UINT& height) {
     HRESULT hr = reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
     if (FAILED(hr)) return hr;
     hr = reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE);
@@ -163,6 +164,8 @@ HRESULT ConfigureReader(IMFSourceReader* reader, UINT& width, UINT& height) {
     if (FAILED(hr = type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video))) return hr;
     if (FAILED(hr = type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32))) return hr;
     if (FAILED(hr = MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, kLiveInputWidth, kLiveInputHeight))) return hr;
+    if (kind == SourceCapture::Kind::Webcam &&
+        FAILED(hr = MFSetAttributeRatio(type.Get(), MF_MT_FRAME_RATE, kLiveInputFrameRate, 1))) return hr;
     if (FAILED(hr = type->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive))) return hr;
     hr = reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, type.Get());
     if (FAILED(hr)) return hr;
@@ -338,7 +341,7 @@ void SourceCapture::RunMediaFoundation() {
     ComPtr<IMFSourceReader> reader;
     UINT width = 0, height = 0;
     if (SUCCEEDED(CreateReader(m_kind, m_path, reader, source, m_webcamDevice)) &&
-        SUCCEEDED(ConfigureReader(reader.Get(), width, height))) {
+        SUCCEEDED(ConfigureReader(reader.Get(), m_kind, width, height))) {
         LONGLONG firstTimestamp = -1;
         auto firstWallTime = std::chrono::steady_clock::now();
         while (!m_stopping.load()) {
