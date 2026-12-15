@@ -322,7 +322,7 @@ struct Preview {
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
         if (length == 0 || length >= std::size(executable)) return;
-        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.15.exe";
+        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.16.exe";
         if (!std::filesystem::is_regular_file(host)) {
             camera_setup_message = "Capture helper missing. Reinstall the bundled Fenn plugin.";
             return;
@@ -335,7 +335,7 @@ struct Preview {
             if (Process32FirstW(snapshot, &entry)) {
                 do {
                     if (_wcsnicmp(entry.szExeFile, L"FennCaptureHost", 15) != 0) continue;
-                    HANDLE oldProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                    HANDLE oldProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE,
                         FALSE, entry.th32ProcessID);
                     if (!oldProcess) continue;
                     wchar_t oldPath[32768]{};
@@ -343,7 +343,8 @@ struct Preview {
                     if (QueryFullProcessImageNameW(oldProcess, 0, oldPath, &oldPathLength)) {
                         const auto oldImage = std::filesystem::path(oldPath);
                         const bool sameDirectory = _wcsicmp(oldImage.parent_path().c_str(), host.parent_path().c_str()) == 0;
-                        const bool sameImage = _wcsicmp(oldImage.c_str(), host.c_str()) == 0;
+                        std::error_code imageError;
+                        const bool sameImage = std::filesystem::equivalent(oldImage, host, imageError);
                         if (sameDirectory && !sameImage) {
                             TerminateProcess(oldProcess, ERROR_CANCELLED);
                             WaitForSingleObject(oldProcess, 1000);
@@ -387,13 +388,9 @@ struct Preview {
                 wanted.insert(source.id);
                 if (live_previews.contains(source.id)) continue;
                 try {
-                    SourceCapture::Kind kind = SourceCapture::Kind::Video;
-                    if (source.type == "webcam") kind = SourceCapture::Kind::Webcam;
-                    else if (source.type == "screen") kind = SourceCapture::Kind::Screen;
-                    else if (source.type == "window") kind = SourceCapture::Kind::Window;
                     LivePreview preview;
-                    preview.capture = std::make_unique<SourceCapture>(kind, source.image_path,
-                        utf8_to_wide(source.window_title), source.id, utf8_to_wide(source.webcam_device));
+                    preview.capture = std::make_unique<SourceCapture>(SourceCapture::Kind::Pipe,
+                        std::filesystem::path{}, std::wstring{}, source.id);
                     live_previews.emplace(source.id, std::move(preview));
                 } catch (...) {
                     preview_error = "Could not start preview capture.";

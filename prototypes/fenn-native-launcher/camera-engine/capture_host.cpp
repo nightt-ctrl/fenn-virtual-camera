@@ -1,4 +1,5 @@
 #include "source_capture.h"
+#include "capture_pipe_io.hpp"
 #include <nlohmann/json.hpp>
 #include <sddl.h>
 #include <windows.h>
@@ -101,26 +102,15 @@ std::vector<CaptureDescription> selected_captures(const std::filesystem::path& s
     return result;
 }
 
-bool write_exact(HANDLE pipe, const BYTE* data, DWORD size) {
-    DWORD offset = 0;
-    while (offset < size) {
-        DWORD written = 0;
-        if (!WriteFile(pipe, data + offset, size - offset, &written, nullptr) || !written) return false;
-        offset += written;
-    }
-    return true;
-}
-
 class PipePublisher {
 public:
-    explicit PipePublisher(CaptureDescription description) : m_description(std::move(description)),
-        m_thread(&PipePublisher::Run, this) { }
+    explicit PipePublisher(CaptureDescription description) : m_description(std::move(description)) {
+        for (unsigned client = 0; client < max_clients; ++client)
+            m_threads.emplace_back(&PipePublisher::Run, this);
+    }
     ~PipePublisher() {
         m_stopping.store(true);
-        if (m_thread.joinable()) {
-            CancelSynchronousIo(reinterpret_cast<HANDLE>(m_thread.native_handle()));
-            m_thread.join();
-        }
+        for (auto& thread : m_threads) if (thread.joinable()) thread.join();
     }
     PipePublisher(const PipePublisher&) = delete;
     PipePublisher& operator=(const PipePublisher&) = delete;
@@ -133,11 +123,12 @@ private:
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"D:P(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) return;
         SECURITY_ATTRIBUTES security{sizeof(security), descriptor, FALSE};
+        fenn_capture::PipeIo io;
         while (!m_stopping.load()) {
-            HANDLE pipe = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_OUTBOUND,
-                PIPE_TYPE_BYTE | PIPE_WAIT, 1, max_frame_bytes, 4096, 0, &security);
+            HANDLE pipe = CreateNamedPipeW(pipeName.c_str(), PIPE_ACCESS_OUTBOUND | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, max_clients, 256 * 1024, 4096, 0, &security);
             if (pipe == INVALID_HANDLE_VALUE) break;
-            const BOOL connected = ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED;
+            const bool connected = io.connect(pipe, m_stopping);
             if (connected && !m_stopping.load()) Stream(pipe);
             DisconnectNamedPipe(pipe);
             CloseHandle(pipe);
@@ -146,27 +137,39 @@ private:
     }
 
     void Stream(HANDLE pipe) {
-        SourceCapture capture(m_description.kind, m_description.path, m_description.window_title,
-            m_description.id, m_description.webcam_device);
+        std::shared_ptr<SourceCapture> capture;
+        {
+            std::lock_guard lock(m_captureMutex);
+            capture = m_capture.lock();
+            if (!capture) {
+                capture = std::make_shared<SourceCapture>(m_description.kind, m_description.path,
+                    m_description.window_title, m_description.id, m_description.webcam_device);
+                m_capture = capture;
+            }
+        }
+        fenn_capture::PipeIo io;
         std::shared_ptr<const SourceCapture::Frame> previous;
         while (!m_stopping.load()) {
-            const auto frame = capture.LatestFrame();
+            const auto frame = capture->LatestFrame();
             if (!frame || frame == previous) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 continue;
             }
             const uint64_t bytes = static_cast<uint64_t>(frame->width) * frame->height * 4;
             if (!frame->width || !frame->height || bytes > max_frame_bytes || frame->rgba.size() != bytes) break;
-            const FrameHeader header{frame_magic, frame->width, frame->height, static_cast<UINT32>(bytes)};
-            if (!write_exact(pipe, reinterpret_cast<const BYTE*>(&header), sizeof(header)) ||
-                !write_exact(pipe, frame->rgba.data(), header.bytes)) break;
+            FrameHeader header{frame_magic, frame->width, frame->height, static_cast<UINT32>(bytes)};
+            if (!io.transfer(pipe, reinterpret_cast<BYTE*>(&header), sizeof(header), true, m_stopping) ||
+                !io.transfer(pipe, const_cast<BYTE*>(frame->rgba.data()), header.bytes, true, m_stopping)) break;
             previous = frame;
         }
     }
 
     CaptureDescription m_description;
     std::atomic<bool> m_stopping{false};
-    std::thread m_thread;
+    static constexpr unsigned max_clients = 4;
+    std::vector<std::thread> m_threads;
+    std::mutex m_captureMutex;
+    std::weak_ptr<SourceCapture> m_capture;
 };
 }
 

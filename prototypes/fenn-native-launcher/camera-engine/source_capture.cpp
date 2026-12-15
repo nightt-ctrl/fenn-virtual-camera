@@ -1,4 +1,5 @@
 #include "source_capture.h"
+#include "capture_pipe_io.hpp"
 
 #include <mfapi.h>
 #include <mferror.h>
@@ -295,18 +296,10 @@ void SourceCapture::RunPipe() {
         std::wstring(m_sourceId.begin(), m_sourceId.end());
     struct Header { UINT32 magic; UINT32 width; UINT32 height; UINT32 bytes; };
     constexpr UINT32 magic = 0x46564D46;
-    auto read_exact = [](HANDLE pipe, BYTE* destination, DWORD length) {
-        DWORD offset = 0;
-        while (offset < length) {
-            DWORD read = 0;
-            if (!ReadFile(pipe, destination + offset, length - offset, &read, nullptr) || !read) return false;
-            offset += read;
-        }
-        return true;
-    };
+    fenn_capture::PipeIo io;
     while (!m_stopping.load()) {
         HANDLE pipe = CreateFileW(pipeName.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL, nullptr);
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, nullptr);
         if (pipe == INVALID_HANDLE_VALUE) {
             if (GetLastError() == ERROR_PIPE_BUSY) WaitNamedPipeW(pipeName.c_str(), 500);
             else std::this_thread::sleep_for(std::chrono::milliseconds(250));
@@ -314,12 +307,12 @@ void SourceCapture::RunPipe() {
         }
         while (!m_stopping.load()) {
             Header header{};
-            if (!read_exact(pipe, reinterpret_cast<BYTE*>(&header), sizeof(header)) ||
+            if (!io.transfer(pipe, reinterpret_cast<BYTE*>(&header), sizeof(header), false, m_stopping) ||
                 header.magic != magic || !header.width || !header.height ||
                 static_cast<uint64_t>(header.width) * header.height > kMaxCapturePixels ||
                 header.bytes != static_cast<uint64_t>(header.width) * header.height * 4) break;
             std::vector<BYTE> pixels(header.bytes);
-            if (!read_exact(pipe, pixels.data(), header.bytes)) break;
+            if (!io.transfer(pipe, pixels.data(), header.bytes, false, m_stopping)) break;
             Publish(std::move(pixels), header.width, header.height);
         }
         CloseHandle(pipe);
