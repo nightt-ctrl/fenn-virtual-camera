@@ -443,7 +443,7 @@ struct Preview {
         camera_install_process = nullptr;
         camera_installed = camera_is_installed();
         if (exit_code == 0 && camera_installed) {
-            camera_setup_message = "Camera installed. Select Fenn Virtual Camera in your video app.";
+            camera_setup_message = "Select Fenn Virtual Camera in your video app.";
         } else {
             camera_setup_message = "Camera setup failed. Check Windows permissions and try again.";
         }
@@ -1622,8 +1622,10 @@ struct Preview {
             }
         }
         if (!camera_setup_message.empty()) {
-            ImGui::SameLine(0, 12 * ui_scale);
+            ImGui::Spacing();
+            ImGui::PushTextWrapPos(0);
             ImGui::TextDisabled("%s", camera_setup_message.c_str());
+            ImGui::PopTextWrapPos();
         }
         if (!storage_error.empty()) {
             ImGui::TextWrapped("%s", storage_error.c_str());
