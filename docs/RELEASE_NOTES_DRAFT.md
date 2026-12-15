@@ -23,13 +23,14 @@ draft, not an announcement that these features have shipped.
 - Reset transform to fit and center the image with full opacity.
 - Saved scenes, source order, visibility, selections, and transforms restored after reopening.
 - Older scene-file migration, atomic saving, preservation of unreadable scene data, and missing-image replacement handling.
+- Image/text scene output verified through the registered Windows virtual camera, including Start/Stop and continued output after closing the editor.
 
 ## Before announcing
 
-The bundled media source passed an isolated image/start/stop frame-delivery check on 2026-12-15. Installation was blocked by antivirus, so registration, Frame Server delivery, and client compatibility remain unverified. Track the blocker in [Camera output investigation](CAMERA_OUTPUT_CHECK.md); do not describe the isolated check as a successful camera installation or app compatibility test.
+The bundled media source and registered Windows camera passed generated image/text frame-delivery checks on 2026-12-15, including stopped output, restart, and editor-independent delivery. Live capture inputs and named third-party client compatibility remain unverified. The antivirus alert on the unsigned registration utility still needs review before distribution. See [Camera output investigation](CAMERA_OUTPUT_CHECK.md) for the corrected registration findings and measured results.
 
 Review the completed changes across both developers' branches and update this
 list with later additions and fixes. Verify which features are included in the
-actual release build. Camera start/output, multi-source composition, and live
-preview inside the Fenn tile are not implemented by the editor work listed here;
-describe them only after their integration and testing are complete.
+actual release build. Review Nico's additions, installer behavior, live capture,
+and client compatibility before announcing them as supported. Live preview
+inside the expanded Fenn tile remains future work.

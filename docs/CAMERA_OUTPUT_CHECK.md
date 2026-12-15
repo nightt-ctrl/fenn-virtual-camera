@@ -19,9 +19,37 @@ g++ -std=c++20 -static -municode -Ibuild camera_source_test.cpp -o build/camera-
 
 This test confirms the media-source pipeline in-process. It does not prove camera device registration, access from the Windows camera service, capture-helper IPC, or compatibility with Discord, Camera, and other clients.
 
-## Installation blocked
+## Registered camera verification
 
-The user approved Windows elevation, but Trend Micro Internet Security displayed **Suspicious File Blocked** for `FennCameraEngine.exe`. No further registration attempt was made. The installer process ended; subsequent read-only checks found neither the camera COM registration nor the Fenn SceneFile registry setting on this PC.
+A subsequent check using the native 64-bit registry API confirmed that the camera is registered and points to the correct Fenn scene file. The earlier PowerShell registry-provider checks used incorrect path syntax; the statement that no registration remained was incorrect. No further installer attempt or antivirus configuration change was used for this verification.
+
+The initially selected scene, Scene 3, was empty and `camera_started` was false. A separate **Camera output check** scene now contains the generated green image and a white text overlay above it. Scene 3 was preserved. Clicking **Start virtual camera** enabled actual device output independently of the preview Start control.
+
+The registered device was enumerated through Media Foundation and consumed by a Windows source-reader client, rather than loading the DLL directly:
+
+| State | Samples received | Maximum green pixels | Maximum white pixels |
+| --- | --- | --- | --- |
+| Stopped | 30 | 0 | 0 |
+| Image enabled | 30 | 204800 | 0 |
+| Image and text enabled | 30 | 204479 | 295 |
+| Image and text, editor closed | 30 | 204479 | 295 |
+| Stopped again with sources retained | 30 | 0 | 0 |
+| Restarted | 30 | 204479 | 295 |
+
+All samples were 640 x 480 RGB32. The test scene is left selected with output enabled so it can be inspected in a client. No production engine change was needed to show this image/text scene. Live inputs, capture-helper IPC, and Discord/Zoom/Teams/Camera app behavior remain untested.
+
+`registered_camera_test.cpp` is a read-only client regression check. It activates only an exactly named Fenn virtual camera and refuses scenes with visible live inputs. The fixture mode expects the generated green image and white text described above; black mode expects output to have been stopped through the editor. From the prototype directory:
+
+```powershell
+g++ -std=c++20 -static -Ibuild registered_camera_test.cpp -o build/registered-camera-test.exe -lmf -lmfplat -lmfreadwrite -lmfuuid -lole32 -luuid -ladvapi32
+./build/registered-camera-test.exe fixture
+# After clicking Stop virtual camera:
+./build/registered-camera-test.exe black
+```
+
+## Antivirus alert
+
+The user approved Windows elevation, but Trend Micro Internet Security displayed **Suspicious File Blocked** for `FennCameraEngine.exe`. No further registration attempt was made. The installer process ended. The alert does not establish which installation steps completed; the correct subsequent registry and device checks above confirm the camera is installed.
 
 | Package file | SHA-256 |
 | --- | --- |
@@ -30,4 +58,4 @@ The user approved Windows elevation, but Trend Micro Internet Security displayed
 
 The manager is not Authenticode-signed. Its Git blob is `ac9667cc284925cc64725039b78cc7a12774f466`, matching `installer/package/FennCameraEngine.exe` on the engine branch. Matching repository bytes verifies package provenance relative to that repository; it does not establish that the file is safe or the alert is a false positive.
 
-Next: review the registration utility's source/build provenance and resolve the detection with the developer and antivirus vendor. Trend Micro documents a [suspected false-positive submission process](https://helpcenter.trendlife.com/en-us/article/TMKA-14388). No files were submitted externally and no antivirus settings were changed. After that is resolved, test the registered camera with the generated image, then test live inputs separately with explicit capture actions.
+Before distribution, review the registration utility's source/build provenance and resolve the detection with the developer and antivirus vendor. Trend Micro documents a [suspected false-positive submission process](https://helpcenter.trendlife.com/en-us/article/TMKA-14388). No files were submitted externally and no antivirus settings were changed. Test live inputs separately with explicit capture actions.
