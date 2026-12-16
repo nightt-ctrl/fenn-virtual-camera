@@ -152,7 +152,7 @@ int wmain(int argc, wchar_t** argv)
                     nonblack += bytes[index] > 16 || bytes[index + 1] > 16 || bytes[index + 2] > 16;
                 }
                 require(buffer->Unlock(), "Unlock frame");
-                if (length != 640 * 480 * 4) require(E_FAIL, "Validate frame length");
+                if (length != 1920 * 1080 * 4) require(E_FAIL, "Validate frame length");
                 return std::pair<size_t, size_t>{green, nonblack};
             };
             if (read().first < 200000) require(E_FAIL, "Deliver generated image");

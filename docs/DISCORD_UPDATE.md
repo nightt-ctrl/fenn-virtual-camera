@@ -29,4 +29,4 @@
 - Fixed spacing, selected controls, clipped status text, and bundled fonts
 - Safer scene saves and preservation of unreadable scene data
 
-Current development limits: Windows 11 x64, two visible live sources per scene, and 640 × 480 camera output. Final engine integration and release packaging are still in progress.
+Current development limits: Windows 11 x64 and two visible live sources per scene. Webcam input requests 720p30, feeding 1080p30 camera output. Final testing and release packaging are still in progress.

@@ -1,4 +1,4 @@
-# Fenn Virtual Camera — 0.0.16
+# Fenn Virtual Camera - 0.0.17
 
 Release copy prepared for the current development build. Nico's engine-branch
 integration and the distribution checks below are still pending; this document
@@ -58,7 +58,7 @@ does not mark a public release.
 
 - Windows 11 x64 development build.
 - Up to two visible live sources per scene. Each source can serve up to four helper pipe readers.
-- The current virtual camera delivers 640 × 480 frames; the 1920 × 1080 scene canvas is fitted with letterboxing.
+- The virtual camera advertises 1920x1080 at 30 fps in RGB32 and NV12. Live frame delivery and visual testing of the updated installed build are pending.
 - Text uses Segoe UI; font selection, rich text, and alignment controls are not included yet.
 - Device removal, unsupported formats, specific video-app compatibility, and performance targets need separate coverage. A driver/API call that never returns is outside the capture retry's recovery behavior.
 
