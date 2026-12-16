@@ -4,10 +4,10 @@ Build a lightweight, standalone Windows 11 x64 virtual camera for Fenn. Use Fenn
 
 ## Ownership and workflow
 
-- `feature/plugin-sources` belongs to `nightt-ctrl` and covers the Fenn controller, editor, scene storage, and source capture and decoding.
+- `files` belongs to `nightt-ctrl` and covers the Fenn controller, editor, scene storage, and source capture and decoding.
 - `feature/camera-engine` belongs to `itznico18` and covers native camera registration, rendering, compositing, frame delivery, engine-side IPC, and camera installation and removal.
 - Before editing, run `git status --short --branch` and `git fetch --prune origin`. Review incoming changes and check the assigned branch against `origin/develop`. Preserve unrelated changes.
-- Open focused PRs into `develop`. Release from `develop` into `main` through a PR after integration checks. Avoid direct development commits to `main`, force pushes, and conflict resolutions that discard a collaborator's work.
+- Commit and push work to the assigned feature branch. The owner requested no new pull requests. Coordinate integration into develop and releases into main with both developers. Avoid direct development commits to main, force pushes, and conflict resolutions that discard a collaborator's work.
 - Shared contracts, cross-component design changes, and build changes require both developers' review. Ask before changing another owner's component or finalizing a shared decision. Label test doubles clearly and keep them in tests or prototypes.
 - The initial setup ends with the scaffold. Wait for approval before implementing prototypes or production code.
 
