@@ -8,7 +8,7 @@ virtual camera output.
 **Current version: 0.0.17**
 
 The current plugin is in [prototypes/fenn-native-launcher](prototypes/fenn-native-launcher/README.md)
-on the `files` branch. This is the combined build with the 1080p update and shared-capture freeze fixes.
+on the `main` release branch. Ongoing plugin development uses `files`. This release combines the 1080p update with the shared-capture freeze fixes.
 
 ## Features
 

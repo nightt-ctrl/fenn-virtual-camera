@@ -2,9 +2,7 @@
 
 Public release copy: [Release notes](RELEASE_NOTES.md). Discord copy: [Discord update](DISCORD_UPDATE.md).
 
-Internal preparation record for the current development build. Nico's engine-branch
-integration and the distribution checks below are still pending; this document
-does not mark a public release.
+Internal preparation record for the current development build. The plugin and camera-engine branches have been combined for 0.0.17. Historical validation and distribution notes are retained below.
 
 ## Update log
 
@@ -71,7 +69,7 @@ does not mark a public release.
 - Physical webcam output reached the tile. The user subsequently confirmed that editor/tile previews work without freezing. The final automated simultaneous-preview run was interrupted; do not describe that run as a pass.
 - Synthetic pipe-reader regressions passed silent-server, partial-header, partial-payload, and complete-frame-then-silence cases. Engine-source shutdown times were 30/32/0/0 ms; the prototype run was also below 100 ms in every case.
 - The engine DLL built successfully in [GitHub Actions run 49504307293](https://github.com/nightt-ctrl/fenn-virtual-camera/actions/runs/49504307293). Engine cleanup and its regression fixture are on `fix/live-camera-preview`; the updated DLL is bundled on `files`.
-- Nico supplied a 1080p prototype on `files` (`47d171a`, `80ae891`, `0f5262d`). Integration keeps the newer shared-capture and cancellation fixes instead of replacing them with his older 0.0.15 snapshot. The combined engine source is on `fix/live-camera-preview` (`3b3f677`); branch integration remains part of final release coordination.
+- Nico supplied a 1080p prototype on `files` (`47d171a`, `80ae891`, `0f5262d`). Integration keeps the newer shared-capture and cancellation fixes instead of replacing them with his older 0.0.15 snapshot. The combined engine source is on `fix/live-camera-preview` (`3b3f677`); the engine and plugin histories are included in the 0.0.17 release integration.
 - Review the existing antivirus detection on the unsigned registration utility and the final installer/distribution package before public distribution. The source-only update did not rerun that utility or change antivirus settings.
 - Confirm the combined release artifact, supported Windows/Fenn versions, dependency notices, and intended client apps before announcing general compatibility.
 
