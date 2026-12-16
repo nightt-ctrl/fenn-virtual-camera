@@ -81,4 +81,4 @@ See [camera output checks](CAMERA_OUTPUT_CHECK.md) and the
 
 ## Final user testing confirmation
 
-The user reported that 0.0.17 is working. Public notes credit Nico and Static, with a placeholder for Nico's link. Preparing these notes does not publish a release.
+The user reported that 0.0.17 is working. Public notes credit Nico and Static and include Nico's GitHub, Fenn profile, and Discord username `nicowookie.`. Preparing these notes does not publish a release.
