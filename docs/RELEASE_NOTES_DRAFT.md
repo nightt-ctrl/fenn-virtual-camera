@@ -1,6 +1,8 @@
 # Fenn Virtual Camera - 0.0.17
 
-Release copy prepared for the current development build. Nico's engine-branch
+Public release copy: [Release notes](RELEASE_NOTES.md). Discord copy: [Discord update](DISCORD_UPDATE.md).
+
+Internal preparation record for the current development build. Nico's engine-branch
 integration and the distribution checks below are still pending; this document
 does not mark a public release.
 
@@ -35,7 +37,7 @@ does not mark a public release.
 
 ### Camera output and saved work
 
-- 1920 � 1080 at 30 fps camera output, replacing the 640 � 480 prototype output.
+- 1920 × 1080 at 30 fps camera output, replacing the 640 × 480 prototype output.
 - Scene output through the Windows Fenn Virtual Camera, with output continuing after the editor closes.
 - Separate Start/Stop preview and Start/Stop virtual camera controls, with hover explanations of each action.
 - Saved scenes, source settings, layer order, visibility, selections, and transforms restored on reopening.
@@ -49,7 +51,7 @@ does not mark a public release.
 - Fixed the tile webcam preview freezing when editor preview starts: both now use the helper's shared capture instead of opening separate webcam sessions.
 - Fixed helper path comparisons that could restart the current capture helper unnecessarily.
 - Added multiple pipe readers per source and cancellable pipe operations for live-input shutdown and scene changes.
-- Explicit 1280 � 720 at 30 fps webcam capture request; webcam input resolution is separate from the 1080p camera output.
+- Explicit 1280 × 720 at 30 fps webcam capture request; webcam input resolution is separate from the 1080p camera output.
 - Fixed reopening scenes whose webcam source uses automatic device selection.
 - Added retries after media capture sessions return a startup/device error, and helper startup when opening or refreshing a tile that needs live capture.
 - Fixed oversized tile gaps, selected-control spacing, clipped setup text, and font packaging for the native editor.
@@ -62,7 +64,7 @@ does not mark a public release.
 - Text uses Segoe UI; font selection, rich text, and alignment controls are not included yet.
 - Device removal, unsupported formats, specific video-app compatibility, and performance targets need separate coverage. A driver/API call that never returns is outside the capture retry's recovery behavior.
 
-## Validation and integration notes — internal
+## Validation and integration notes â€” internal
 
 - Registered image/text camera output passed Start/Stop, restart, and editor-closed checks.
 - Tile image refresh, page-close cleanup, scene changes with the editor open/closed, and saved-data preservation were exercised on Windows.
@@ -75,3 +77,8 @@ does not mark a public release.
 
 See [camera output checks](CAMERA_OUTPUT_CHECK.md) and the
 [prototype README](../prototypes/fenn-native-launcher/README.md) for test details.
+
+
+## Final user testing confirmation
+
+The user reported that 0.0.17 is working. Public notes credit Nico and Static, with a placeholder for Nico's link. Preparing these notes does not publish a release.

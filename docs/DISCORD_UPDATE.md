@@ -1,4 +1,4 @@
-## Fenn Virtual Camera â€” Development Update
+## Fenn Virtual Camera - 0.0.17
 
 **Editor & scenes**
 - Modern native editor with rounded controls, improved spacing, and Inter fonts
@@ -15,7 +15,7 @@
 - Scenes and source settings saved between sessions
 
 **Fenn tile & camera**
-- 1920 × 1080 at 30 fps virtual camera output
+- 1920x1080 at 30 fps virtual camera output
 - Live virtual camera preview inside the expanded tile
 - Quick scene switching synchronized with the editor
 - Active scene details, source counts, Refresh, and Open Editor
@@ -29,4 +29,7 @@
 - Fixed spacing, selected controls, clipped status text, and bundled fonts
 - Safer scene saves and preservation of unreadable scene data
 
-Current development limits: Windows 11 x64 and two visible live sources per scene. Webcam input requests 720p30, feeding 1080p30 camera output. Final testing and release packaging are still in progress.
+Windows 11 x64. Camera setup needs admin approval. Up to two visible live sources per scene. Webcam input requests 720p30.
+
+**Credits**
+Developed by [Nico](NICO_LINK_HERE) and Static
