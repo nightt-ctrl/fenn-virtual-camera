@@ -76,3 +76,23 @@ automated combined-preview run was interrupted and is not counted as a pass.
 This does not establish named third-party app compatibility. No scene contents
 or camera output settings were changed by the integration test; its temporary
 scene selection was restored.
+
+## 1080p integration (0.0.17)
+
+Nico's Dec 15 snapshot (`47d171a`, `80ae891`, `0f5262d`) advertises NV12 and
+RGB32 at 1920x1080, 30/1 fps. It also requests 1280x720, 30/1 fps webcam input
+and accepts automatic/empty webcam selections in saved scenes. Those changes
+are integrated into the current editor/helper instead of using the older
+0.0.15 binaries that omit the shared-capture fixes.
+
+The combined engine source is `fix/live-camera-preview` at `3b3f677`. Its
+1080p30 output retains the cancellable pipe cleanup and was built by
+[Actions run 49738740127](https://github.com/nightt-ctrl/fenn-virtual-camera/actions/runs/49738740127).
+The artifact ZIP digest was checked before extracting the DLL. DLL SHA-256:
+`9BABA2068C49F3F99581685EC4E9880DEA9F90FA85BE75823518E9330DD5AAE7`.
+
+The no-frame bundled-DLL format probe reports NV12 and RGB32 at 1920x1080,
+30/1 fps for both Nico's DLL and the combined DLL. Controller smoke tests pass.
+No physical camera or desktop was opened for these checks. Live frame delivery,
+visual quality, simultaneous previews, and video-app compatibility for 0.0.17
+are left for the user's requested testing.

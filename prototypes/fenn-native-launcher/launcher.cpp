@@ -177,7 +177,7 @@ bool open_editor(HANDLE& editor)
     if (editor) return true;
     wchar_t module[32768]{};
     const auto length = GetModuleFileNameW(nullptr, module, 32768);
-    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-0.0.16.exe";
+    const auto path = std::filesystem::path(module).parent_path() / L"fenn-editor-0.0.17.exe";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -269,7 +269,7 @@ void start_capture_helper_if_needed(const SceneSummary& summary)
     wchar_t executable[32768]{};
     const auto length = GetModuleFileNameW(nullptr, executable, 32768);
     if (!length || length >= 32768) return;
-    const auto path = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.16.exe";
+    const auto path = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.17.exe";
     STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.dwFlags = STARTF_USESHOWWINDOW; startup.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION process{};
     const DWORD flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;

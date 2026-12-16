@@ -180,3 +180,18 @@ then confirmed that starting the editor preview no longer freezes the tile.
 The final automated combined-preview run was interrupted, so that run is not
 recorded as a pass. Original scene contents and camera output state were
 preserved, and the prior scene selection was restored after the test.
+
+### Nico prototype integration (0.0.17)
+
+The incoming `virtual_webcam_dec15_1080p` prototype contains a 1080p30 engine DLL,
+a webcam-input 720p30 request, and acceptance of automatic/empty webcam device
+selection in saved scenes. Its 0.0.15 editor/helper snapshot predates shared
+capture and pipe cancellation. The active prototype remains this directory;
+0.0.17 integrates the capture/validation changes while retaining the 0.0.16
+fixes. The combined engine source is `fix/live-camera-preview` at `3b3f677`.
+
+The advertised output is 1920x1080 at 30/1 fps for both RGB32 and NV12. Webcam
+input remains 1280x720 at 30/1 fps. `camera_format_test.cpp` enumerates a bundled
+DLL's formats without reading frames or changing registration. Registered and
+isolated frame tests now expect 1920x1080. Visual and video-app testing of the
+installed 0.0.17 build is left to the user as requested.

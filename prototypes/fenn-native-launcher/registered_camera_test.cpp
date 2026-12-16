@@ -145,7 +145,7 @@ int main(int argc, char** argv)
             std::cout << "Registered camera: " << width << 'x' << height << ", frames=" << frames
                       << ", green=" << maximum_green << ", white=" << maximum_white
                       << ", nonblack=" << maximum_nonblack << '\n';
-            if (frames != 30 || width != 640 || height != 480) return 3;
+            if (frames != 30 || width != 1920 || height != 1080) return 3;
             if (expect_black ? maximum_nonblack != 0 : maximum_green < 200000 || maximum_white < 100) return 4;
         }
         MFShutdown();

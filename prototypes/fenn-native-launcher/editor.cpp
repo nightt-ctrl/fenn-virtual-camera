@@ -322,7 +322,7 @@ struct Preview {
         wchar_t executable[32768]{};
         const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
         if (length == 0 || length >= std::size(executable)) return;
-        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.16.exe";
+        const auto host = std::filesystem::path(executable).parent_path() / L"camera-engine/FennCaptureHost-0.0.17.exe";
         if (!std::filesystem::is_regular_file(host)) {
             camera_setup_message = "Capture helper missing. Reinstall the bundled Fenn plugin.";
             return;
@@ -572,7 +572,8 @@ struct Preview {
                     } else if (source.type == "webcam" || source.type == "screen") {
                         if (source.type == "webcam" && entry.contains("webcam_device")) {
                             source.webcam_device = entry.at("webcam_device").get<std::string>();
-                            if (source.webcam_device.size() > 2048 || utf8_to_wide(source.webcam_device).empty())
+                            if (source.webcam_device.size() > 2048 ||
+                                (!source.webcam_device.empty() && utf8_to_wide(source.webcam_device).empty()))
                                 throw std::runtime_error("Invalid webcam device.");
                         }
                         source.image_name = source.type == "webcam" ? "Webcam" : "Screen capture";

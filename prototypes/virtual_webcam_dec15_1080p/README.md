@@ -1,5 +1,7 @@
 # Fenn Virtual Camera prototype
 
+Integration note: this directory preserves Nico’s 0.0.15 prototype snapshot. The current combined plugin is [fenn-native-launcher](../fenn-native-launcher/README.md), version 0.0.17, which includes these 1080p/webcam changes and the newer shared-capture freeze fixes. Build/package that directory for the current install.
+
 Clicking the **Virtual Camera** tile opens its live dashboard. The preview shows the registered virtual camera output while output is enabled. Scene buttons beneath it switch the active scene without opening the editor. **Open Editor** opens or focuses the separate Win32/ImGui editor. The editor checks for the Windows camera installation and offers a bundled first-run installer when needed. Windows asks for administrator approval because the camera source must be registered for the Windows camera service.
 
 The expanded page requests 560 x 600 points and scrolls on smaller host layouts. Its preview reads only Fenn Virtual Camera, publishes a 400-pixel-wide PNG in the plugin data folder about six times per second, and uses Fenn's image-file refresh behavior. Closing the page shuts down that reader and deletes its cached image; it leaves virtual camera output enabled for other clients. A stopped camera shows a clear instruction instead of a stale frame. The controller blocks on input while the page is closed and does no frame or scene polling then.

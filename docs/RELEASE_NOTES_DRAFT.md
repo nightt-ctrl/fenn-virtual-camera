@@ -35,6 +35,7 @@ does not mark a public release.
 
 ### Camera output and saved work
 
+- 1920 × 1080 at 30 fps camera output, replacing the 640 × 480 prototype output.
 - Scene output through the Windows Fenn Virtual Camera, with output continuing after the editor closes.
 - Separate Start/Stop preview and Start/Stop virtual camera controls, with hover explanations of each action.
 - Saved scenes, source settings, layer order, visibility, selections, and transforms restored on reopening.
@@ -48,6 +49,8 @@ does not mark a public release.
 - Fixed the tile webcam preview freezing when editor preview starts: both now use the helper's shared capture instead of opening separate webcam sessions.
 - Fixed helper path comparisons that could restart the current capture helper unnecessarily.
 - Added multiple pipe readers per source and cancellable pipe operations for live-input shutdown and scene changes.
+- Explicit 1280 × 720 at 30 fps webcam capture request; webcam input resolution is separate from the 1080p camera output.
+- Fixed reopening scenes whose webcam source uses automatic device selection.
 - Added retries after media capture sessions return a startup/device error, and helper startup when opening or refreshing a tile that needs live capture.
 - Fixed oversized tile gaps, selected-control spacing, clipped setup text, and font packaging for the native editor.
 
@@ -66,7 +69,7 @@ does not mark a public release.
 - Physical webcam output reached the tile. The user subsequently confirmed that editor/tile previews work without freezing. The final automated simultaneous-preview run was interrupted; do not describe that run as a pass.
 - Synthetic pipe-reader regressions passed silent-server, partial-header, partial-payload, and complete-frame-then-silence cases. Engine-source shutdown times were 30/32/0/0 ms; the prototype run was also below 100 ms in every case.
 - The engine DLL built successfully in [GitHub Actions run 49504307293](https://github.com/nightt-ctrl/fenn-virtual-camera/actions/runs/49504307293). Engine cleanup and its regression fixture are on `fix/live-camera-preview`; the updated DLL is bundled on `files`.
-- Nico still needs to integrate the engine cleanup into his branch before the combined release is finalized.
+- Nico supplied a 1080p prototype on `files` (`47d171a`, `80ae891`, `0f5262d`). Integration keeps the newer shared-capture and cancellation fixes instead of replacing them with his older 0.0.15 snapshot. The combined engine source is on `fix/live-camera-preview` (`3b3f677`); branch integration remains part of final release coordination.
 - Review the existing antivirus detection on the unsigned registration utility and the final installer/distribution package before public distribution. The source-only update did not rerun that utility or change antivirus settings.
 - Confirm the combined release artifact, supported Windows/Fenn versions, dependency notices, and intended client apps before announcing general compatibility.
 

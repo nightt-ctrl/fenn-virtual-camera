@@ -15,6 +15,7 @@
 - Scenes and source settings saved between sessions
 
 **Fenn tile & camera**
+- 1920 × 1080 at 30 fps virtual camera output
 - Live virtual camera preview inside the expanded tile
 - Quick scene switching synchronized with the editor
 - Active scene details, source counts, Refresh, and Open Editor
