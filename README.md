@@ -120,3 +120,5 @@ See the [full release notes](docs/RELEASE_NOTES.md) and
 Developed by Nico and Static
 
 Nico: [GitHub](https://github.com/itznico18) | [Fenn](https://fenn.click/u/itznico18) | Discord: `nicowookie.`
+
+Static: [GitHub](https://github.com/nightt-ctrl) | [Fenn](https://fenn.click/u/static-ctrl) | Discord: `yuhstatic`

@@ -63,3 +63,5 @@ Create and arrange camera scenes in the native editor, preview the output in Fen
 Developed by Nico and Static
 
 Nico: [GitHub](https://github.com/itznico18) | [Fenn](https://fenn.click/u/itznico18) | Discord: `nicowookie.`
+
+Static: [GitHub](https://github.com/nightt-ctrl) | [Fenn](https://fenn.click/u/static-ctrl) | Discord: `yuhstatic`

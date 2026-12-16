@@ -35,3 +35,5 @@ Windows 11 x64. Camera setup needs admin approval. Up to two visible live source
 Developed by Nico and Static
 
 Nico: [GitHub](https://github.com/itznico18) | [Fenn](https://fenn.click/u/itznico18) | Discord: `nicowookie.`
+
+Static: [GitHub](https://github.com/nightt-ctrl) | [Fenn](https://fenn.click/u/static-ctrl) | Discord: `yuhstatic`
