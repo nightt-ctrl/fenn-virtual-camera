@@ -7,8 +7,10 @@ $plugin = $PSScriptRoot
 $bin = Join-Path $OutputDirectory 'bin'
 $camera = Join-Path $bin 'camera-engine'
 $cameraPackage = Join-Path $camera 'package'
+$cameraLicense = Join-Path $plugin '../../third_party/licenses/Microsoft-Windows-Camera-Sample-MIT.txt'
 
 $required = @(
+    $cameraLicense,
     (Join-Path $plugin 'build\fenn-native-launcher.exe'),
     (Join-Path $plugin 'build\fenn-editor-check.exe'),
     (Join-Path $plugin 'build\IMGUI-LICENSE.txt'),
@@ -39,5 +41,7 @@ Copy-Item -LiteralPath (Join-Path $plugin 'camera-engine\install-camera.ps1'),
 Copy-Item -LiteralPath (Join-Path $plugin 'camera-engine\FennCaptureHost.exe') -Destination (Join-Path $camera 'FennCaptureHost-0.0.17.exe') -Force
 Copy-Item -LiteralPath (Join-Path $plugin 'camera-engine\package\FennCameraEngine.exe'),
     (Join-Path $plugin 'camera-engine\package\VirtualCameraMediaSource.dll') -Destination $cameraPackage -Force
+
+Copy-Item -LiteralPath $cameraLicense -Destination $camera -Force
 
 Write-Host "Fenn plugin package ready: $OutputDirectory"

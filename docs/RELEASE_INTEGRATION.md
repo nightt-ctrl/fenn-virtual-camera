@@ -11,8 +11,9 @@ not the release package. Its README points to the current combined plugin.
 The plugin and root installer both bundle the same 1080p30 camera DLL:
 `9BABA2068C49F3F99581685EC4E9880DEA9F90FA85BE75823518E9330DD5AAE7`.
 The native editor, controller, helper, fonts, setup/update scripts, and source DLL
-are included in the plugin package. Source code under the primary prototype is
-unchanged by the branch merges; its existing 0.0.17 build artifacts are reused.
+are included in the plugin package. The controller/editor/helper implementation is unchanged by the branch merges;
+its existing 0.0.17 build artifacts are reused. Packaging also includes the
+Microsoft camera-sample license alongside the existing ImGui and Inter licenses.
 
 Earlier checks include successful native builds, controller protocol smoke
 tests, synthetic pipe cancellation regressions, and RGB32/NV12 1920x1080 at
