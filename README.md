@@ -7,8 +7,10 @@ virtual camera output.
 
 **Current version: 0.0.17**
 
-The current plugin is in [prototypes/fenn-native-launcher](prototypes/fenn-native-launcher/README.md)
-on the `main` release branch. Ongoing plugin development uses `files`. This release combines the 1080p update with the shared-capture freeze fixes.
+The `main` branch contains the installable Fenn plugin at the repository root.
+Its [plugin.toml](plugin.toml) runs the bundled Windows launcher in `bin/`. The
+[prototype directory](prototypes/fenn-native-launcher/README.md) contains the
+source and build instructions. Ongoing plugin development uses `files`.
 
 ## Features
 
